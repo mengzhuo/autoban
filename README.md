@@ -347,6 +347,7 @@ Tests cover configuration parsing, IPv4/IPv6, date formats, ban policy, action t
 - [Prometheus metrics](docs/metrics.md)
 - [Packaging and installation](docs/packaging.md)
 - [Bundled filter catalog](docs/filters.md)
+- [Changelog](CHANGELOG.md)
 - [Upstream fail2ban source review](docs/upstream-review.md)
 - [fail2ban feature analysis and autoban mapping](docs/fail2ban-analysis.md)
 - [systemd unit](contrib/autoban.service)

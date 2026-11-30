@@ -53,10 +53,10 @@ func writeFake(conn net.Conn, data any, errText string) {
 		case "ping":
 			resp.Data = json.RawMessage(`{"pong":true}`)
 		case "version":
-			resp.Data = json.RawMessage(`{"value":"0.1.0"}`)
+			resp.Data = json.RawMessage(`{"value":"test"}`)
 		case "status":
 			if req.Jail == "" {
-				resp.Data = json.RawMessage(`{"version":"0.1.0","pid":1,"uptime":5,"jails":["sshd"],"jailCount":1,"socket":"/tmp/x.sock"}`)
+				resp.Data = json.RawMessage(`{"version":"test","pid":1,"uptime":5,"jails":["sshd"],"jailCount":1,"socket":"/tmp/x.sock"}`)
 			} else {
 				resp.Data = json.RawMessage(`{"name":"sshd","filter":"sshd","backend":"polling","files":["/var/log/auth.log"],"actions":["nftables"],"started":true,"currentlyFailed":1,"totalFailed":2,"currentlyBanned":1,"totalBanned":3,"bannedIPs":["203.0.113.1"],"banned":[{"ip":"203.0.113.1","start":"2026-01-01T00:00:00Z","until":"2026-01-01T01:00:00Z","duration":3600,"failures":5,"banCount":1}],"maxRetry":5,"findTime":600,"banTime":600,"usedns":"warn","ignoreip":["127.0.0.1/8"],"actions":["nftables"]}`)
 			}
@@ -84,7 +84,7 @@ func TestRunCLICommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"ping"}, "pong"},
-		{[]string{"version"}, "autoban 0.1.0"},
+		{[]string{"version"}, "autoban test"},
 		{[]string{"status"}, "Status"},
 		{[]string{"status", "sshd"}, "Status for the jail: sshd"},
 		{[]string{"banned", "sshd"}, "203.0.113.1"},
@@ -163,7 +163,7 @@ func TestRunCLIVersionHelpAndResolveSocket(t *testing.T) {
 
 func TestPrintingEmptyAndStoppedStatus(t *testing.T) {
 	var out bytes.Buffer
-	printServerStatus(&out, api.ServerStatus{Version: "0.1.0", JailCount: 0})
+	printServerStatus(&out, api.ServerStatus{Version: "test", JailCount: 0})
 	printJailStatus(&out, api.JailStatus{
 		Name:           "sshd",
 		Started:        false,

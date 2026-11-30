@@ -51,8 +51,8 @@ make demo
 Release versions use semantic versioning tags in the form `vX.Y.Z`:
 
 ```bash
-git tag -a v0.1.0 -m "autoban v0.1.0"
-git push origin v0.1.0
+git tag -a v0.2.0 -m "autoban v0.2.0"
+git push origin v0.2.0
 ```
 
 ## Security

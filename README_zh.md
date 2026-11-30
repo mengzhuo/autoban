@@ -347,6 +347,7 @@ scripts/demo.sh     端到端演示
 - [Prometheus metrics](docs/metrics.md)
 - [打包与安装](docs/packaging.md)
 - [内置过滤器目录](docs/filters.md)
+- [更新日志](CHANGELOG.md)
 - [fail2ban 上游源码核对记录](docs/upstream-review.md)
 - [fail2ban 功能分析与 autoban 实现映射](docs/fail2ban-analysis.md)
 - [systemd unit](contrib/autoban.service)

@@ -12,7 +12,7 @@ import (
 
 func TestRender(t *testing.T) {
 	out := Render(Snapshot{
-		Version: "0.1.0",
+		Version: "test",
 		Uptime:  90 * time.Second,
 		Jails: []Jail{{
 			Name:              "sshd",
@@ -36,7 +36,7 @@ func TestRender(t *testing.T) {
 	})
 	for _, want := range []string{
 		"autoban_up 1\n",
-		`autoban_info{version="0.1.0"} 1` + "\n",
+		`autoban_info{version="test"} 1` + "\n",
 		"autoban_uptime_seconds 90\n",
 		`autoban_jail_started{jail="sshd"} 1` + "\n",
 		`autoban_failures_current{jail="sshd"} 2` + "\n",
