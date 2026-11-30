@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -14,34 +16,43 @@ import (
 )
 
 func main() {
-	var (
-		configFlag = flag.String("config", "", "comma-separated configuration directories (default: ./config or /etc/autoban)")
-		socket     = flag.String("socket", "", "override control socket path")
-		pidfile    = flag.String("pidfile", "", "override pidfile path")
-		dbfile     = flag.String("dbfile", "", "override database path (empty disables persistence)")
-		metrics    = flag.String("metrics", "", "override metrics listen address (empty uses configuration)")
-		logtarget  = flag.String("logtarget", "", "override log target: STDOUT, STDERR, SYSLOG or a file path")
-		loglevel   = flag.String("loglevel", "", "override log level: DEBUG, INFO, WARN, ERROR")
-		validate   = flag.Bool("test", false, "validate configuration and exit")
-		version    = flag.Bool("version", false, "print version and exit")
-	)
-	flag.Parse()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("autoban", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configFlag := fs.String("config", "", "comma-separated configuration directories (default: ./config or /etc/autoban)")
+	socket := fs.String("socket", "", "override control socket path")
+	pidfile := fs.String("pidfile", "", "override pidfile path")
+	dbfile := fs.String("dbfile", "", "override database path (empty disables persistence)")
+	metrics := fs.String("metrics", "", "override metrics listen address (empty uses configuration)")
+	logtarget := fs.String("logtarget", "", "override log target: STDOUT, STDERR, SYSLOG or a file path")
+	loglevel := fs.String("loglevel", "", "override log level: DEBUG, INFO, WARN, ERROR")
+	validate := fs.Bool("test", false, "validate configuration and exit")
+	version := fs.Bool("version", false, "print version and exit")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 
 	if *version {
-		fmt.Printf("autoban %s\n", engine.Version)
-		return
+		fmt.Fprintf(stdout, "autoban %s\n", engine.Version)
+		return 0
 	}
 	dirs := resolveConfigDirs(*configFlag)
 	for _, dir := range dirs {
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			fmt.Fprintf(os.Stderr, "autoban: configuration directory %q is not accessible\n", dir)
-			os.Exit(1)
+			fmt.Fprintf(stderr, "autoban: configuration directory %q is not accessible\n", dir)
+			return 1
 		}
 	}
 	global, err := config.LoadGlobal(dirs)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "autoban: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "autoban: %v\n", err)
+		return 1
 	}
 	if *socket != "" {
 		global.Socket = *socket
@@ -64,23 +75,23 @@ func main() {
 
 	logger, cleanup, err := logging.Setup(global.LogLevel, global.LogTarget)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "autoban: logging setup failed: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "autoban: logging setup failed: %v\n", err)
+		return 1
 	}
 	defer cleanup()
 
 	e := engine.New(dirs, global, logger)
 	if err := e.Build(); err != nil {
 		logger.Error("configuration error", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	if *validate {
-		fmt.Println("configuration OK")
-		return
+		fmt.Fprintln(stdout, "configuration OK")
+		return 0
 	}
 	if err := e.Start(); err != nil {
 		logger.Error("startup failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 
 	sigCh := make(chan os.Signal, 1)
@@ -105,10 +116,10 @@ func main() {
 				logger.Info("signal received, shutting down", "signal", sig.String())
 				e.Stop()
 				<-done
-				return
+				return 0
 			}
 		case <-done:
-			return
+			return 0
 		}
 	}
 }

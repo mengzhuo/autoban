@@ -3,8 +3,10 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -15,23 +17,32 @@ import (
 )
 
 func main() {
-	var (
-		configFlag = flag.String("config", "", "comma-separated configuration directories")
-		usedns     = flag.String("usedns", "", "override usedns: yes, no, warn or raw")
-		datepat    = flag.String("datepattern", "", "override datepattern")
-		mode       = flag.String("mode", "", "filter mode (normal, aggressive, ddos, extra, ...)")
-		verbose    = flag.Bool("v", false, "print every matched line")
-	)
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: autoban-regex [options] <logfile|-> <filter|failregex>\n")
-		flag.PrintDefaults()
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("autoban-regex", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configFlag := fs.String("config", "", "comma-separated configuration directories")
+	usedns := fs.String("usedns", "", "override usedns: yes, no, warn or raw")
+	datepat := fs.String("datepattern", "", "override datepattern")
+	mode := fs.String("mode", "", "filter mode (normal, aggressive, ddos, extra, ...)")
+	verbose := fs.Bool("v", false, "print every matched line")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: autoban-regex [options] <logfile|-> <filter|failregex>")
+		fs.PrintDefaults()
 	}
-	flag.Parse()
-	if flag.NArg() < 2 {
-		flag.Usage()
-		os.Exit(2)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
 	}
-	logPath, filterArg := flag.Arg(0), flag.Arg(1)
+	if fs.NArg() < 2 {
+		fs.Usage()
+		return 2
+	}
+	logPath, filterArg := fs.Arg(0), fs.Arg(1)
 	dirs := config.DefaultConfigDirs()
 	if strings.TrimSpace(*configFlag) != "" {
 		dirs = nil
@@ -46,51 +57,49 @@ func main() {
 	if *mode != "" {
 		filterExtra["mode"] = *mode
 	}
-	fs, err := config.LoadFilter(filterArg, dirs, filterExtra)
+	fspec, err := config.LoadFilter(filterArg, dirs, filterExtra)
 	if err != nil {
 		if !looksLikeRegex(filterArg) {
-			fatal(err)
+			return fail(stderr, err)
 		}
-		fs = &config.FilterSpec{Name: "inline", FailRegex: []string{filterArg}, MaxLines: 1}
+		fspec = &config.FilterSpec{Name: "inline", FailRegex: []string{filterArg}, MaxLines: 1}
 	}
-	policy := fs.UsedNS
+	policy := fspec.UsedNS
 	if *usedns != "" {
 		policy = *usedns
 	}
 	if policy == "" {
 		policy = "no"
 	}
-	pattern := fs.DatePattern
+	pattern := fspec.DatePattern
 	if *datepat != "" {
 		pattern = *datepat
 	}
 	f, err := filter.Compile(filter.Options{
-		Name:        fs.Name,
-		FailRegex:   fs.FailRegex,
-		IgnoreRegex: fs.IgnoreRegex,
-		PreRegex:    fs.PreRegex,
+		Name:        fspec.Name,
+		FailRegex:   fspec.FailRegex,
+		IgnoreRegex: fspec.IgnoreRegex,
+		PreRegex:    fspec.PreRegex,
 		DatePattern: pattern,
-		MaxLines:    fs.MaxLines,
+		MaxLines:    fspec.MaxLines,
 		UsedNS:      policy,
 	})
 	if err != nil {
-		fatal(err)
+		return fail(stderr, err)
 	}
 
-	var in *os.File
-	if logPath == "-" {
-		in = os.Stdin
-	} else {
-		in, err = os.Open(logPath)
+	in := stdin
+	if logPath != "-" {
+		file, err := os.Open(logPath)
 		if err != nil {
-			fatal(err)
+			return fail(stderr, err)
 		}
-		defer func() { _ = in.Close() }()
+		defer func() { _ = file.Close() }()
+		in = file
 	}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	total, matched := 0, 0
-	var ignored int64
 	hosts := make(map[string]int)
 	now := time.Now()
 	for scanner.Scan() {
@@ -103,19 +112,19 @@ func main() {
 		matched++
 		hosts[m.Host]++
 		if *verbose {
-			fmt.Printf("%s\t%s\t%s\n", m.Time.Local().Format("2006-01-02 15:04:05"), m.Host, line)
+			fmt.Fprintf(stdout, "%s\t%s\t%s\n", m.Time.Local().Format("2006-01-02 15:04:05"), m.Host, line)
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		fatal(err)
+		return fail(stderr, err)
 	}
-	_, ignored = f.Stats()
+	_, ignored := f.Stats()
 
-	fmt.Printf("Lines: %d\n", total)
-	fmt.Printf("Matched: %d\n", matched)
-	fmt.Printf("Ignored (ignoreregex): %d\n", ignored)
-	fmt.Printf("Unmatched: %d\n", int64(total)-int64(matched)-ignored)
-	fmt.Printf("Hosts: %d\n", len(hosts))
+	fmt.Fprintf(stdout, "Lines: %d\n", total)
+	fmt.Fprintf(stdout, "Matched: %d\n", matched)
+	fmt.Fprintf(stdout, "Ignored (ignoreregex): %d\n", ignored)
+	fmt.Fprintf(stdout, "Unmatched: %d\n", int64(total)-int64(matched)-ignored)
+	fmt.Fprintf(stdout, "Hosts: %d\n", len(hosts))
 	ips := make([]string, 0, len(hosts))
 	for ip := range hosts {
 		ips = append(ips, ip)
@@ -127,21 +136,22 @@ func main() {
 		return hosts[ips[i]] > hosts[ips[j]]
 	})
 	for _, ip := range ips {
-		fmt.Printf("  %-40s %d\n", ip, hosts[ip])
+		fmt.Fprintf(stdout, "  %-40s %d\n", ip, hosts[ip])
 	}
-	for _, w := range f.Warnings() {
-		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+	for _, warning := range f.Warnings() {
+		fmt.Fprintf(stderr, "warning: %s\n", warning)
 	}
 	if matched == 0 {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func looksLikeRegex(s string) bool {
 	return strings.Contains(s, "<HOST>") || strings.ContainsAny(s, "^$[]()+*?\\|")
 }
 
-func fatal(err error) {
-	fmt.Fprintf(os.Stderr, "autoban-regex: %v\n", err)
-	os.Exit(1)
+func fail(stderr io.Writer, err error) int {
+	fmt.Fprintf(stderr, "autoban-regex: %v\n", err)
+	return 1
 }

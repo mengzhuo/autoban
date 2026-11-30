@@ -420,8 +420,8 @@ func TestJailActionErrors(t *testing.T) {
 	j.processLine("BAD 203.0.113.51")
 	j.runBan(ban.Ban{IP: "203.0.113.51", Duration: time.Minute})
 	j.runUnban(ban.Ban{IP: "203.0.113.51", Duration: time.Minute})
-	if _, err := j.Flush(); err == nil {
-		t.Fatal("expected flush action error")
+	if _, err := j.Flush(); err == nil || !strings.Contains(err.Error(), "flush failed") {
+		t.Fatalf("flush error = %v", err)
 	}
 	if j.ActionBans() != 1 || j.ActionUnbans() != 1 {
 		t.Fatalf("counters = %d/%d", j.ActionBans(), j.ActionUnbans())
@@ -445,8 +445,8 @@ func TestJailStopActionFailure(t *testing.T) {
 	if err := j.Start(context.Background()); err != nil {
 		t.Fatal("second start should be a no-op")
 	}
-	if err := j.Stop(context.Background()); err == nil {
-		t.Fatal("expected stop action failure")
+	if err := j.Stop(context.Background()); err == nil || !strings.Contains(err.Error(), "stop failed") {
+		t.Fatalf("stop error = %v", err)
 	}
 }
 
@@ -479,8 +479,8 @@ func TestJailStartActionScriptFailure(t *testing.T) {
 	}
 	spec := &config.ActionSpec{Name: "fail", Start: "exit 1", Ban: "true", Timeout: time.Second}
 	j := New(config.JailSpec{Name: "test", UsedNS: "no", LogPaths: []string{filepath.Join(t.TempDir(), "x.log")}}, f, tr, []*action.Action{action.New("test", spec, testLogger())}, testLogger(), nil)
-	if err := j.Start(context.Background()); err == nil {
-		t.Fatal("expected action start failure")
+	if err := j.Start(context.Background()); err == nil || !strings.Contains(err.Error(), "start failed") {
+		t.Fatalf("start error = %v", err)
 	}
 }
 

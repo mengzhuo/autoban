@@ -333,13 +333,14 @@ func TestEngineBuildError(t *testing.T) {
 
 func TestEngineBuildJailErrors(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		jail string
+		name    string
+		jail    string
+		wantErr string
 	}{
-		{"backend", "[demo]\nenabled = true\nfilter = demo\nlogpath = /tmp/auth.log\naction = dummy\nbackend = docker\n"},
-		{"filter", "[demo]\nenabled = true\nfilter = missing\nlogpath = /tmp/auth.log\naction = dummy\n"},
-		{"action", "[demo]\nenabled = true\nfilter = demo\nlogpath = /tmp/auth.log\naction = missing\n"},
-		{"regex", "[demo]\nenabled = true\nfilter = bad\nlogpath = /tmp/auth.log\naction = dummy\n"},
+		{"backend", "[demo]\nenabled = true\nfilter = demo\nlogpath = /tmp/auth.log\naction = dummy\nbackend = docker\n", "not supported"},
+		{"filter", "[demo]\nenabled = true\nfilter = missing\nlogpath = /tmp/auth.log\naction = dummy\n", "filter"},
+		{"action", "[demo]\nenabled = true\nfilter = demo\nlogpath = /tmp/auth.log\naction = missing\n", "action"},
+		{"regex", "[demo]\nenabled = true\nfilter = bad\nlogpath = /tmp/auth.log\naction = dummy\n", "failregex"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -351,8 +352,9 @@ func TestEngineBuildJailErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
-			if err := e.Build(); err == nil {
-				t.Fatal("expected build error")
+			err = e.Build()
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want %q", err, tc.wantErr)
 			}
 		})
 	}
