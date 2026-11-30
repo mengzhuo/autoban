@@ -243,6 +243,42 @@ func TestFilterDateFallback(t *testing.T) {
 	}
 }
 
+func TestDateDirectiveBranches(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.Local)
+	cases := []struct {
+		pattern string
+		line    string
+		want    time.Time
+	}{
+		{"%y-%m-%d %I:%M:%S %p", "24-03-04 05:06:07 PM", time.Date(2024, 3, 4, 17, 6, 7, 0, time.Local)},
+		{"%Y %j %H:%M:%S", "2024 064 05:06:07", time.Date(2024, 3, 4, 5, 6, 7, 0, time.Local)},
+		{"%A %B %d %Y %H:%M:%S", "Monday March 4 2024 05:06:07", time.Date(2024, 3, 4, 5, 6, 7, 0, time.Local)},
+		{"%a %b %e %H:%M:%S %Y", "Mon Mar  4 05:06:07 2024", time.Date(2024, 3, 4, 5, 6, 7, 0, time.Local)},
+		{"%d/%m/%Y %H:%M:%S%z", "04/03/2024 05:06:07+0800", time.Date(2024, 3, 4, 5, 6, 7, 0, time.FixedZone("", 8*3600))},
+		{"%Y-%m-%dT%H:%M:%S.%fZ", "2024-03-04T05:06:07.123456Z", time.Date(2024, 3, 4, 5, 6, 7, 123456000, time.Local)},
+		{"%-m/%-d/%Y", "3/4/2024", time.Date(2024, 3, 4, 0, 0, 0, 0, time.Local)},
+		{"%Y-%m-%d%n%H:%M:%S", "2024-03-04 05:06:07", time.Date(2024, 3, 4, 5, 6, 7, 0, time.Local)},
+	}
+	for _, tc := range cases {
+		p, warns, err := newDateParser(tc.pattern)
+		if err != nil {
+			t.Fatalf("%s: %v (warnings %v)", tc.pattern, err, warns)
+		}
+		got, ok := parseLogTime(tc.line, p, now)
+		if !ok || !got.Equal(tc.want) {
+			t.Fatalf("pattern %q: got %v, want %v", tc.pattern, got, tc.want)
+		}
+	}
+	for _, pattern := range []string{"%Q", "%", "%-", "plain text"} {
+		if _, _, err := newDateParser(pattern); err == nil {
+			t.Fatalf("%q should fail", pattern)
+		}
+	}
+	if got := splitDateAlternatives("a(b|c)|d"); len(got) != 2 || got[0] != "a(b|c)" || got[1] != "d" {
+		t.Fatalf("alternatives = %#v", got)
+	}
+}
+
 func TestDatePatterns(t *testing.T) {
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.Local)
 	cases := []struct {

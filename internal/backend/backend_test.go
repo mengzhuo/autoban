@@ -85,6 +85,44 @@ func TestFileBackendSnapshotRestore(t *testing.T) {
 	}
 }
 
+func TestFileBackendErrorsAndLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	var reported int
+	b := NewFileBackend([]string{"["}, 0, func(string) {}, func(error) { reported++ }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if b.interval < 100*time.Millisecond {
+		t.Fatalf("interval = %s", b.interval)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := b.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ScanOnce(); err == nil {
+		t.Fatal("expected invalid glob error")
+	}
+	b.report(context.Canceled)
+	if reported != 1 {
+		t.Fatalf("reported = %d", reported)
+	}
+	b.Stop()
+	b.Stop()
+
+	link := filepath.Join(dir, "broken.log")
+	if err := os.Symlink(filepath.Join(dir, "missing.log"), link); err != nil {
+		t.Fatal(err)
+	}
+	missing := NewFileBackend([]string{link}, time.Second, nil, nil, nil)
+	if err := missing.ScanOnce(); err == nil {
+		t.Fatal("expected broken symlink error")
+	}
+	if err := missing.Restore(Snapshot{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFileBackendFollowRotateTruncate(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "app.log")

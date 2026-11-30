@@ -75,6 +75,77 @@ func TestActionSubstitutionAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestActionReloadFlushAndEmpty(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out.log")
+	spec := &config.ActionSpec{
+		Name:    "lifecycle",
+		Params:  map[string]string{"name": "x", "out": out},
+		Start:   `printf 'start\n' >> "<out>"`,
+		Stop:    `printf 'stop\n' >> "<out>"`,
+		Ban:     `printf 'ban <ip> <unknown>\n' >> "<out>"`,
+		Unban:   `printf 'unban <ip>\n' >> "<out>"`,
+		Flush:   `printf 'flush\n' >> "<out>"`,
+		Reload:  `printf 'reload\n' >> "<out>"`,
+		Timeout: 5 * time.Second,
+	}
+	a := New("jail", spec, nil)
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Start(ctx); err != nil {
+		t.Fatalf("second start: %v", err)
+	}
+	if err := a.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Flush(ctx, Ticket{Jail: "jail"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Ban(ctx, Ticket{IP: "203.0.113.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Stop(ctx); err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+	text := string(mustRead(t, out))
+	for _, want := range []string{"start", "reload", "flush", "ban 203.0.113.1 <unknown>", "stop"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %q", want, text)
+		}
+	}
+
+	empty := New("jail", &config.ActionSpec{Name: "empty", Ban: "true"}, nil)
+	if err := empty.Flush(ctx, Ticket{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestActionStartFailure(t *testing.T) {
+	a := New("jail", &config.ActionSpec{Name: "fail", Start: "exit 3", Ban: "true", Timeout: time.Second}, nil)
+	if err := a.Start(context.Background()); err == nil {
+		t.Fatal("expected start failure")
+	}
+	if got := truncate("abcdef", 3); got != "abc...(truncated)" {
+		t.Fatalf("truncate = %q", got)
+	}
+	if got := truncate("abc", 3); got != "abc" {
+		t.Fatalf("truncate short = %q", got)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func TestActionFailureAndTimeout(t *testing.T) {
 	spec := &config.ActionSpec{
 		Name:    "fail",

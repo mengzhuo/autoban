@@ -313,6 +313,94 @@ func TestHelperFunctions(t *testing.T) {
 	}
 }
 
+func TestResolveJailAllOptions(t *testing.T) {
+	dir := t.TempDir()
+	text := `[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1
+maxretry = 5
+findtime = 10m
+bantime = 10m
+backend = polling
+usedns = no
+maxlines = 1
+bantime.increment = true
+bantime.factor = 2
+bantime.multiplier = 0
+bantime.maxtime = 0
+bantime.rndtime = 0
+pollinterval = 1s
+
+[demo]
+enabled = true
+filter = demo[mode=aggressive, x=1]
+logpath = /tmp/a.log /tmp/b.log
+backend = polling
+maxretry = 4
+findtime = 2m
+bantime = 3m
+ignoreip = 192.0.2.1, 10.0.0.0/8
+usedns = warn
+ignorecommand = exit 0
+maxlines = 3
+bantime.increment = true
+bantime.factor = 1.5
+bantime.multiplier = 10s
+bantime.maxtime = 2h
+bantime.rndtime = 5s
+pollinterval = 2s
+datepattern = %Y-%m-%d
+action = dummy[name=demo]
+`
+	if err := os.WriteFile(filepath.Join(dir, "jail.local"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	specs, err := LoadJails([]string{dir}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(specs) != 1 {
+		t.Fatalf("specs = %#v", specs)
+	}
+	s := specs[0]
+	if !s.Enabled || s.Filter != "demo" || s.FilterMode != "aggressive" || s.FilterParams["x"] != "1" ||
+		len(s.LogPaths) != 2 || s.Backend != "polling" || s.MaxRetry != 4 || s.FindTime != 2*time.Minute ||
+		s.BanTime != 3*time.Minute || s.UsedNS != "warn" || !s.UsedNSExplicit ||
+		s.IgnoreCommand != "exit 0" || s.MaxLines != 3 || !s.BanTimeIncrement ||
+		s.BanTimeFactor != 1.5 || s.BanTimeMultiplier != 10*time.Second ||
+		s.BanTimeMax != 2*time.Hour || s.BanTimeRnd != 5*time.Second ||
+		s.PollInterval != 2*time.Second || s.DatePattern != "%Y-%m-%d" ||
+		len(s.ActionRefs) != 1 || s.ActionRefs[0].Name != "dummy" {
+		t.Fatalf("spec = %#v", s)
+	}
+}
+
+func TestResolveJailErrors(t *testing.T) {
+	cases := []string{
+		"enabled = true\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nmaxretry = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nfindtime = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nusedns = bogus\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nmaxlines = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.factor = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.multiplier = -1\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.maxtime = -1\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.rndtime = -1\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\npollinterval = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = [x]\n",
+	}
+	for i, body := range cases {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "jail.local"), []byte("[x]\n"+body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadJails([]string{dir}, time.Second); err == nil {
+			t.Fatalf("case %d should fail", i)
+		}
+	}
+}
+
 func TestLoadFilterAndActionErrors(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := LoadFilter("missing", []string{dir}, nil); err == nil {

@@ -566,6 +566,44 @@ func TestEngineStaleSocket(t *testing.T) {
 	e.Stop()
 }
 
+func TestEngineListenAndPIDErrors(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(g.Socket, []byte("not a socket"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(); err == nil {
+		t.Fatal("expected non-socket path error")
+	}
+	e.Stop()
+
+	dir2 := t.TempDir()
+	writeConfig(t, dir2, "1h")
+	g2, err := config.LoadGlobal([]string{dir2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(g2.PIDFile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e2 := engine.New([]string{dir2}, g2, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e2.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.Start(); err == nil {
+		t.Fatal("expected pidfile directory error")
+	}
+	e2.Stop()
+}
+
 func TestEnginePersistenceAndManualUnban(t *testing.T) {
 	dir := t.TempDir()
 	authLog, actionLog := writeConfig(t, dir, "1h")
