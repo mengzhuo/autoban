@@ -305,7 +305,9 @@ func TestStatusFailuresFlushAndPurge(t *testing.T) {
 		t.Fatalf("purge removed current failure")
 	}
 
-	tr.BanIP("203.0.113.8")
+	if _, err := tr.BanIP("203.0.113.8"); err != nil {
+		t.Fatal(err)
+	}
 	flushed := tr.Flush()
 	if len(flushed) != 1 || flushed[0].IP != "203.0.113.8" {
 		t.Fatalf("flushed = %#v", flushed)
