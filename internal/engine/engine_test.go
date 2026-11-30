@@ -521,6 +521,10 @@ func TestEngineControlCommands(t *testing.T) {
 	if err := client.Do(api.Request{Cmd: "status", Jail: "demo"}, &st); err != nil {
 		t.Fatal(err)
 	}
+	var version api.Value
+	if err := client.Do(api.Request{Cmd: "version"}, &version); err != nil || version.Value == "" {
+		t.Fatalf("version = %#v, %v", version, err)
+	}
 	if err := client.Do(api.Request{Cmd: "jail.status", Jail: ""}, nil); err == nil {
 		t.Fatal("expected jail.status error")
 	}
@@ -535,6 +539,9 @@ func TestEngineControlCommands(t *testing.T) {
 	}
 	if err := client.Do(api.Request{Cmd: "jail.get", Jail: "demo"}, nil); err == nil {
 		t.Fatal("expected missing get option error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.get", Jail: ""}, nil); err == nil {
+		t.Fatal("expected empty jail error")
 	}
 	if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo"}, nil); err == nil {
 		t.Fatal("expected missing set args error")
@@ -554,6 +561,9 @@ func TestEngineControlCommands(t *testing.T) {
 	}
 	if ban.IP != "203.0.113.70" {
 		t.Fatalf("ban = %#v", ban)
+	}
+	if err := client.Do(api.Request{Cmd: "jail.banip", Jail: "demo", Args: []string{"203.0.113.70"}}, nil); err == nil {
+		t.Fatal("expected already banned error")
 	}
 	var banned []api.BanInfo
 	if err := client.Do(api.Request{Cmd: "jail.banned", Jail: "demo"}, &banned); err != nil || len(banned) != 1 {
@@ -690,6 +700,231 @@ func TestEngineListenInUse(t *testing.T) {
 	}
 	if err := e.Start(); err == nil {
 		t.Fatal("expected socket in use error")
+	}
+	e.Stop()
+}
+
+func TestEngineStopCommand(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, client, _ := startEngine(t, dir)
+	if err := client.Do(api.Request{Cmd: "stop"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		e.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("engine did not stop")
+	}
+}
+
+func TestEngineBuildLoadJailsError(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	writeFile(t, filepath.Join(dir, "jail.local"), "this is not ini\n")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err == nil {
+		t.Fatal("expected LoadJails error")
+	}
+}
+
+func TestEngineBuildFilterModes(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	writeFile(t, filepath.Join(dir, "jail.local"), `[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1
+maxretry = 2
+findtime = 10s
+bantime = 1h
+backend = auto
+pollinterval = 100ms
+bantime.increment = true
+bantime.multiplier = 10s
+
+[demo]
+enabled = true
+filter = demo[x=1]
+logpath = `+filepath.Join(dir, "auth.log")+`
+action = dummy[name=demo, logpath=`+filepath.Join(dir, "actions.log")+`]
+
+[off]
+enabled = false
+filter = demo
+logpath = `+filepath.Join(dir, "auth.log")+`
+action = dummy[name=off, logpath=`+filepath.Join(dir, "actions.log")+`]
+`)
+	writeFile(t, filepath.Join(dir, "filter.d", "demo.conf"), `[Definition]
+mode = extra
+usedns = no
+failregex = ^BAD <HOST>$
+datepattern = %Q
+`)
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	var st api.JailStatus
+	if err := api.NewClient(g.Socket).Do(api.Request{Cmd: "status", Jail: "demo"}, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.FilterMode != "extra" || st.UsedNS != "no" || len(st.FilterWarnings) == 0 {
+		t.Fatalf("status = %#v", st)
+	}
+	if err := e.Start(); err == nil {
+		t.Fatal("expected start twice error")
+	}
+}
+
+func TestEngineReloadAfterStop(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, _, _ := startEngine(t, dir)
+	e.Stop()
+	if err := e.Reload(); err == nil {
+		t.Fatal("expected reload after stop error")
+	}
+}
+
+func TestEngineSocketPathErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*config.Global)
+	}{
+		{"empty", func(g *config.Global) { g.Socket = "" }},
+		{"parent-file", func(g *config.Global) { g.Socket = filepath.Join(g.Socket, "sub", "s.sock") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, "1h")
+			g, err := config.LoadGlobal([]string{dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "parent-file" {
+				if err := os.WriteFile(filepath.Join(dir, "autoban.sock"), []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.set(g)
+			e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err := e.Build(); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.Start(); err == nil {
+				t.Fatal("expected socket path error")
+			}
+			e.Stop()
+		})
+	}
+}
+
+func TestEngineStartAndReloadFailures(t *testing.T) {
+	dir := t.TempDir()
+	authLog, actionLog := writeConfig(t, dir, "1h")
+	writeFile(t, filepath.Join(dir, "action.d", "fail.conf"), `[Definition]
+actioncheck = exit 1
+actionban = true
+actionunban = true
+
+[Init]
+name = default
+`)
+	appendLines(t, filepath.Join(dir, "jail.local"), "",
+		"[zzz]",
+		"enabled = true",
+		"filter = demo",
+		"logpath = "+authLog,
+		"action = fail[name=zzz]",
+	)
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	e := engine.New([]string{dir}, g, logger)
+	if err := e.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(); err == nil {
+		t.Fatal("expected second jail start failure")
+	}
+	e.Stop()
+
+	dir2 := t.TempDir()
+	authLog2, actionLog2 := writeConfig(t, dir2, "1h")
+	e2, client, _ := startEngine(t, dir2)
+	writeFile(t, filepath.Join(dir2, "action.d", "fail.conf"), `[Definition]
+actioncheck = exit 1
+actionban = true
+actionunban = true
+
+[Init]
+name = default
+`)
+	appendLines(t, filepath.Join(dir2, "jail.local"), "",
+		"[zzz]",
+		"enabled = true",
+		"filter = demo",
+		"logpath = "+authLog2,
+		"action = fail[name=zzz]",
+	)
+	if err := client.Do(api.Request{Cmd: "reload"}, nil); err == nil {
+		t.Fatal("expected reload start failure")
+	}
+	_ = actionLog
+	_ = actionLog2
+	e2.Stop()
+}
+
+func TestEngineBadControlConnection(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, _, g := startEngine(t, dir)
+	defer e.Stop()
+	conn, err := net.Dial("unix", g.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn.Write([]byte("not json\n"))
+	_ = conn.Close()
+	time.Sleep(50 * time.Millisecond)
+}
+
+func TestEnginePIDFileErrors(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(dir, "file")
+	if err := os.WriteFile(parent, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.PIDFile = filepath.Join(parent, "sub", "autoban.pid")
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(); err == nil {
+		t.Fatal("expected pidfile directory error")
 	}
 	e.Stop()
 }

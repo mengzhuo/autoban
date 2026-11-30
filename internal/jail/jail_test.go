@@ -140,6 +140,9 @@ func TestJailLifecycleAndBanning(t *testing.T) {
 	if j.Status().CurrentlyBanned != 2 {
 		t.Fatalf("after manual ban = %#v", j.Status())
 	}
+	if _, err := j.BanIP("203.0.113.11"); err == nil {
+		t.Fatal("expected already-banned error")
+	}
 	if err := j.UnbanIP("203.0.113.11"); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +152,11 @@ func TestJailLifecycleAndBanning(t *testing.T) {
 	if failures := j.Failures(); len(failures) != 0 {
 		t.Fatalf("failures = %#v", failures)
 	}
+	if j.GetValue(t, "action") == "" {
+		t.Fatal("action list should not be empty")
+	}
+	j.processLine("no match")
+	j.processLine("BAD bad host")
 	if j.Tracker() != tracker {
 		t.Fatal("tracker mismatch")
 	}
@@ -214,6 +222,12 @@ func TestJailHostResolutionIgnoreAndOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := New(config.JailSpec{Name: "test", UsedNS: "no", MaxLines: 1}, f, tr, nil, testLogger(), nil)
+	if r := tr.AddFailure("203.0.113.31", time.Now(), "x"); !r.Counted {
+		t.Fatalf("failure not counted: %#v", r)
+	}
+	if len(j.Failures()) != 1 {
+		t.Fatalf("failures = %#v", j.Failures())
+	}
 
 	if ip, ok := j.resolveHost("203.0.113.30"); !ok || ip != "203.0.113.30" {
 		t.Fatalf("IP resolution = %q, %v", ip, ok)
@@ -227,6 +241,9 @@ func TestJailHostResolutionIgnoreAndOptions(t *testing.T) {
 	if ip, ok := j.resolveHost("example.com"); !ok || ip != "example.com" {
 		t.Fatalf("raw resolution = %q, %v", ip, ok)
 	}
+	if _, ok := j.resolveHost("bad host"); ok {
+		t.Fatal("invalid raw host should be rejected")
+	}
 	if !j.ignoredByCommand("203.0.113.30", "exit 0") {
 		t.Fatal("ignorecommand should ignore")
 	}
@@ -236,6 +253,12 @@ func TestJailHostResolutionIgnoreAndOptions(t *testing.T) {
 
 	if err := j.Set("maxretry", "3"); err != nil || j.GetValue(t, "maxretry") != "3" {
 		t.Fatalf("maxretry = %v", err)
+	}
+	if err := j.Set("ignoreip", "127.0.0.1 192.0.2.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Set("ignoreip", "bad/host"); err == nil {
+		t.Fatal("expected invalid ignoreip error")
 	}
 	if err := j.Set("findtime", "2m"); err != nil {
 		t.Fatal(err)
@@ -311,6 +334,15 @@ func TestJailHostResolutionIgnoreAndOptions(t *testing.T) {
 	if j.ignoredByCommand("203.0.113.30", "command-that-does-not-exist") {
 		t.Fatal("invalid ignorecommand should not ignore")
 	}
+	if err := j.Set("usedns", "warn"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := j.resolveHost("bad host"); ok {
+		t.Fatal("invalid DNS host should be rejected")
+	}
+	if _, ok := j.resolveHost("bad host"); ok {
+		t.Fatal("cached invalid DNS host should be rejected")
+	}
 	if familyOf("203.0.113.30") != "inet" || familyOf("2001:db8::1") != "inet6" {
 		t.Fatal("family mismatch")
 	}
@@ -371,6 +403,84 @@ func TestJailNilBackendAndNotStartedErrors(t *testing.T) {
 	}
 	if err := zero.RestoreBackend(zero.BackendSnapshot()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestJailActionErrors(t *testing.T) {
+	f, err := filter.Compile(filter.Options{Name: "test", FailRegex: []string{`^BAD <HOST>$`}, UsedNS: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := ban.New(ban.Options{MaxRetry: 1, FindTime: time.Minute, BanTime: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &config.ActionSpec{Name: "fail", Ban: "exit 1", Unban: "exit 1", Flush: "exit 1", Timeout: time.Second}
+	j := New(config.JailSpec{Name: "test", UsedNS: "no"}, f, tr, []*action.Action{action.New("test", spec, testLogger())}, testLogger(), nil)
+	j.processLine("BAD 203.0.113.51")
+	j.runBan(ban.Ban{IP: "203.0.113.51", Duration: time.Minute})
+	j.runUnban(ban.Ban{IP: "203.0.113.51", Duration: time.Minute})
+	if _, err := j.Flush(); err == nil {
+		t.Fatal("expected flush action error")
+	}
+	if j.ActionBans() != 1 || j.ActionUnbans() != 1 {
+		t.Fatalf("counters = %d/%d", j.ActionBans(), j.ActionUnbans())
+	}
+}
+
+func TestJailStopActionFailure(t *testing.T) {
+	f, err := filter.Compile(filter.Options{Name: "test", FailRegex: []string{`^BAD <HOST>$`}, UsedNS: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := ban.New(ban.Options{MaxRetry: 1, FindTime: time.Minute, BanTime: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &config.ActionSpec{Name: "fail", Start: "true", Stop: "exit 1", Ban: "true", Timeout: time.Second}
+	j := New(config.JailSpec{Name: "test", UsedNS: "no", LogPaths: []string{filepath.Join(t.TempDir(), "x.log")}}, f, tr, []*action.Action{action.New("test", spec, testLogger())}, testLogger(), nil)
+	if err := j.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Start(context.Background()); err != nil {
+		t.Fatal("second start should be a no-op")
+	}
+	if err := j.Stop(context.Background()); err == nil {
+		t.Fatal("expected stop action failure")
+	}
+}
+
+func TestJailExpireLoopTicks(t *testing.T) {
+	j, _, _, actionLog, _ := newTestJail(t, 50*time.Millisecond)
+	if err := j.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = j.Stop(context.Background()) }()
+	if _, err := j.BanIP("203.0.113.60"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if j.Status().CurrentlyBanned != 0 {
+		t.Fatalf("ban did not expire: %#v", j.Status())
+	}
+	if !strings.Contains(readFile(t, actionLog), "unban 203.0.113.60") {
+		t.Fatalf("action log = %q", readFile(t, actionLog))
+	}
+}
+
+func TestJailStartActionScriptFailure(t *testing.T) {
+	f, err := filter.Compile(filter.Options{Name: "test", FailRegex: []string{`^BAD <HOST>$`}, UsedNS: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := ban.New(ban.Options{MaxRetry: 1, FindTime: time.Minute, BanTime: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &config.ActionSpec{Name: "fail", Start: "exit 1", Ban: "true", Timeout: time.Second}
+	j := New(config.JailSpec{Name: "test", UsedNS: "no", LogPaths: []string{filepath.Join(t.TempDir(), "x.log")}}, f, tr, []*action.Action{action.New("test", spec, testLogger())}, testLogger(), nil)
+	if err := j.Start(context.Background()); err == nil {
+		t.Fatal("expected action start failure")
 	}
 }
 

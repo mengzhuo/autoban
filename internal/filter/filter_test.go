@@ -279,6 +279,37 @@ func TestDateDirectiveBranches(t *testing.T) {
 	}
 }
 
+func TestDateParserEdgeTimes(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.Local)
+	p, _, err := newDateParser("%H:%M:%S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := parseLogTime("23:59:59", p, now)
+	if !ok || !got.Equal(time.Date(2025, 12, 31, 23, 59, 59, 0, time.Local)) {
+		t.Fatalf("time-only = %v, %v", got, ok)
+	}
+	p, _, err = newDateParser("%m-%d %H:%M:%S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok = parseLogTime("12-31 23:59:59", p, now)
+	if !ok || !got.Equal(time.Date(2025, 12, 31, 23, 59, 59, 0, time.Local)) {
+		t.Fatalf("no-year = %v, %v", got, ok)
+	}
+	p, _, err = newDateParser("%Y-%m-%dT%H:%M:%S%Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok = parseLogTime("2024-03-04T05:06:07UTC", p, now)
+	if !ok || got.IsZero() {
+		t.Fatalf("zone = %v, %v", got, ok)
+	}
+	for _, in := range []string{"1709528767.123456789", "1709528767.123456789012", "1.7e9", "not"} {
+		_, _ = parseEpochText(in)
+	}
+}
+
 func TestDatePatterns(t *testing.T) {
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.Local)
 	cases := []struct {

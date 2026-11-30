@@ -144,6 +144,29 @@ func TestParseDurationValues(t *testing.T) {
 	if got := FormatDuration(0); got != "0s" {
 		t.Fatalf("zero format = %q", got)
 	}
+	for _, tc := range []struct {
+		in   string
+		want time.Duration
+	}{
+		{"1.5d", 36 * time.Hour},
+		{"1mo2d", 32 * 24 * time.Hour},
+		{"1.5s2m", 121500 * time.Millisecond},
+		{"0", 0},
+		{"-0", 0},
+	} {
+		got, err := ParseDuration(tc.in)
+		if err != nil || got != tc.want {
+			t.Fatalf("%q = %s, %v; want %s", tc.in, got, err, tc.want)
+		}
+	}
+	for _, in := range []string{"1.2.3d", "9" + strings.Repeat("9", 307) + "y"} {
+		if _, err := ParseDuration(in); err == nil {
+			t.Fatalf("%q should fail", in)
+		}
+	}
+	if _, err := ParseDuration("1e999"); err == nil {
+		t.Fatal("expected overflow error")
+	}
 	if _, err := ParseDurationSeconds("bad"); err == nil {
 		t.Fatal("expected duration seconds error")
 	}
@@ -302,6 +325,141 @@ func TestLoadGlobalFallback(t *testing.T) {
 	}
 	if g.Socket == "" || g.DBFile == "" || g.MetricsAddr != "" {
 		t.Fatalf("defaults = %#v", g)
+	}
+}
+
+func TestConfigInterpolationErrors(t *testing.T) {
+	for _, key := range []string{
+		"loglevel", "logtarget", "socket", "pidfile", "dbfile", "metrics",
+		"socketmode", "dbpurgeage", "pollinterval",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "autoban.conf"), []byte("[Definition]\n"+key+" = %(missing)s\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadGlobal([]string{dir}); err == nil {
+			t.Fatalf("%s should fail", key)
+		}
+	}
+	for _, key := range []string{
+		"enabled", "filter", "logpath", "backend", "maxretry", "findtime", "bantime",
+		"ignoreip", "usedns", "ignorecommand", "maxlines", "bantime.increment",
+		"bantime.factor", "bantime.multiplier", "bantime.maxtime", "bantime.rndtime",
+		"pollinterval", "datepattern", "action",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "jail.local"), []byte("[x]\n"+key+" = %(missing)s\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadJails([]string{dir}, time.Second); err == nil {
+			t.Fatalf("%s should fail", key)
+		}
+	}
+}
+
+func TestLoadGlobalFileErrors(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "autoban.conf"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadGlobal([]string{dir}); err == nil {
+		t.Fatal("expected autoban.conf read error")
+	}
+	dir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "fail2ban.conf"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadGlobal([]string{dir}); err == nil {
+		t.Fatal("expected fail2ban.conf read error")
+	}
+	dir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "jail.local"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadJails([]string{dir}, time.Second); err == nil {
+		t.Fatal("expected jail.local read error")
+	}
+}
+
+func TestLoadFilterAndActionInterpolationErrors(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "filter.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "action.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	filterKeys := []string{"failregex", "ignoreregex", "prefregex", "datepattern", "maxlines", "usedns", "ignorecommand"}
+	for _, key := range filterKeys {
+		text := "[Definition]\nfailregex = ^x <HOST>$\n" + key + " = %(missing)s\n"
+		if err := os.WriteFile(filepath.Join(dir, "filter.d", "demo.conf"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadFilter("demo", []string{dir}, nil); err == nil {
+			t.Fatalf("filter %s should fail", key)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "filter.d", "demo.conf"), []byte("[Definition]\nfailregex = ^x <HOST>$\n[Init]\na = %(missing)s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFilter("demo", []string{dir}, nil); err == nil {
+		t.Fatal("filter Init should fail")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "filter.d", "demo.conf"), []byte("[Definition]\nmode = %(missing)s\nfailregex = ^x <HOST>$\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFilter("demo", []string{dir}, nil); err == nil {
+		t.Fatal("filter mode should fail")
+	}
+
+	actionKeys := []string{"actioncheck", "actionstart", "actionstop", "actionban", "actionunban", "actionflush", "actionreload", "timeout"}
+	for _, key := range actionKeys {
+		text := "[Definition]\nactionban = true\n" + key + " = %(missing)s\n"
+		if err := os.WriteFile(filepath.Join(dir, "action.d", "demo.conf"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadAction(ActionRef{Name: "demo"}, []string{dir}); err == nil {
+			t.Fatalf("action %s should fail", key)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "action.d", "demo.conf"), []byte("[Definition]\nactionban = true\n[Init]\na = %(missing)s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAction(ActionRef{Name: "demo"}, []string{dir}); err == nil {
+		t.Fatal("action Init should fail")
+	}
+}
+
+func TestConfigINIMethodEdges(t *testing.T) {
+	dir := t.TempDir()
+	c := New()
+	if _, ok := c.RawSection("missing"); ok {
+		t.Fatal("RawSection missing should report false")
+	}
+	if got := c.RawKeys("missing"); got != nil {
+		t.Fatalf("RawKeys = %#v", got)
+	}
+	if _, err := c.Resolve("missing", "x", nil); err == nil {
+		t.Fatal("expected missing section resolve error")
+	}
+	if m, err := c.SectionMap("missing", nil); err != nil || len(m) != 0 {
+		t.Fatalf("SectionMap = %#v, %v", m, err)
+	}
+	if _, err := c.LoadOptional(dir); err == nil {
+		t.Fatal("LoadOptional directory should fail")
+	}
+	include := filepath.Join(dir, "include.conf")
+	if err := os.WriteFile(include, []byte("[INCLUDES]\nbefore = missing-*.conf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := New().LoadFile(include); err == nil {
+		t.Fatal("expected include no-match error")
+	}
+	if err := os.WriteFile(include, []byte("[INCLUDES]\nbefore = [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := New().LoadFile(include); err == nil {
+		t.Fatal("expected invalid include glob error")
 	}
 }
 

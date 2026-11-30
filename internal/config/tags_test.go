@@ -51,6 +51,32 @@ failregex = %(base)s
 	}
 }
 
+func TestExpandTagsErrorsAndLeftovers(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x.conf")
+	if err := os.WriteFile(path, []byte("[x]\na = <b>\nb = <a>\nplain = <HOST>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := New()
+	if err := c.LoadFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ExpandTags("<a>", "x", nil); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("cycle error = %v", err)
+	}
+	got, err := c.ExpandTags("<plain> <HOST>", "x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "<HOST> <HOST>" {
+		t.Fatalf("leftover expansion = %q", got)
+	}
+	got, err = c.ExpandTags("<missing>", "x", nil)
+	if err != nil || got != "<missing>" {
+		t.Fatalf("missing = %q, %v", got, err)
+	}
+}
+
 func TestJailFilterParams(t *testing.T) {
 	dir := t.TempDir()
 	jailConf := `[DEFAULT]

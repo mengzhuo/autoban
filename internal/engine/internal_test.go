@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/mengzhuo/autoban/internal/config"
+	"github.com/mengzhuo/autoban/internal/store"
 )
 
 func TestCompleteJail(t *testing.T) {
@@ -20,4 +21,15 @@ func TestNewDefaults(t *testing.T) {
 	if e == nil || e.log == nil {
 		t.Fatal("New did not install a default logger")
 	}
+	e.save()
+}
+
+func TestSaveStoreError(t *testing.T) {
+	st, _, err := store.Open("/proc/autoban.db", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := New(nil, &config.Global{}, nil)
+	e.store = st
+	e.save()
 }

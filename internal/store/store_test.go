@@ -128,6 +128,13 @@ func TestSaveErrors(t *testing.T) {
 	}
 }
 
+func TestOpenNilLogger(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	if _, _, err := Open(path, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSaveNilState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	st, _, err := Open(path, testLogger())
@@ -143,6 +150,29 @@ func TestSaveNilState(t *testing.T) {
 	}
 	if len(state.Jails) != 0 {
 		t.Fatalf("state = %#v", state)
+	}
+}
+
+func TestOpenNilJailsAndSaveDirError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	if err := os.WriteFile(path, []byte(`{"version":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, state, err := Open(path, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Jails == nil {
+		t.Fatal("jails map should be initialized")
+	}
+	base := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(base, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := &Store{path: filepath.Join(base, "sub", "state.db"), log: testLogger(), mu: make(chan struct{}, 1)}
+	st.mu <- struct{}{}
+	if err := st.Save(nil); err == nil {
+		t.Fatal("expected directory creation error")
 	}
 }
 
