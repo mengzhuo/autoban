@@ -401,6 +401,46 @@ func TestResolveJailErrors(t *testing.T) {
 	}
 }
 
+func TestLoadFilterAndActionExplicitPaths(t *testing.T) {
+	dir := t.TempDir()
+	filterPath := filepath.Join(dir, "custom-filter.conf")
+	if err := os.WriteFile(filterPath, []byte("[Definition]\nfailregex = ^x <HOST>$\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fs, err := LoadFilter(filterPath, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs.FailRegex) != 1 {
+		t.Fatalf("filter = %#v", fs)
+	}
+
+	actionPath := filepath.Join(dir, "custom-action.conf")
+	if err := os.WriteFile(actionPath, []byte("[Definition]\nactionban = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	as, err := LoadAction(ActionRef{Name: actionPath}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if as.Ban != "true" {
+		t.Fatalf("action = %#v", as)
+	}
+
+	if err := os.WriteFile(actionPath, []byte("[Definition]\nactionstart = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAction(ActionRef{Name: actionPath}, nil); err == nil {
+		t.Fatal("expected actionban error")
+	}
+	if err := os.WriteFile(filterPath, []byte("[Definition]\nignoreregex = x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFilter(filterPath, nil, nil); err == nil {
+		t.Fatal("expected failregex error")
+	}
+}
+
 func TestLoadFilterAndActionErrors(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := LoadFilter("missing", []string{dir}, nil); err == nil {
