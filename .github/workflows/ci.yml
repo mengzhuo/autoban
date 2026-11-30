@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -87,9 +86,9 @@ jobs:
           cache: true
       - name: Run tests
         run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./internal/...
-      - name: Upload coverage
+      - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v5
         with:
+          token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.out
-          use_oidc: true
           fail_ci_if_error: false
