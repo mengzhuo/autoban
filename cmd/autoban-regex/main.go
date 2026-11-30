@@ -29,7 +29,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	mode := fs.String("mode", "", "filter mode (normal, aggressive, ddos, extra, ...)")
 	verbose := fs.Bool("v", false, "print every matched line")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: autoban-regex [options] <logfile|-> <filter|failregex>")
+		_, _ = fmt.Fprintln(stderr, "Usage: autoban-regex [options] <logfile|-> <filter|failregex>")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -112,7 +112,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		matched++
 		hosts[m.Host]++
 		if *verbose {
-			fmt.Fprintf(stdout, "%s\t%s\t%s\n", m.Time.Local().Format("2006-01-02 15:04:05"), m.Host, line)
+			_, _ = fmt.Fprintf(stdout, "%s\t%s\t%s\n", m.Time.Local().Format("2006-01-02 15:04:05"), m.Host, line)
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -120,11 +120,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	_, ignored := f.Stats()
 
-	fmt.Fprintf(stdout, "Lines: %d\n", total)
-	fmt.Fprintf(stdout, "Matched: %d\n", matched)
-	fmt.Fprintf(stdout, "Ignored (ignoreregex): %d\n", ignored)
-	fmt.Fprintf(stdout, "Unmatched: %d\n", int64(total)-int64(matched)-ignored)
-	fmt.Fprintf(stdout, "Hosts: %d\n", len(hosts))
+	_, _ = fmt.Fprintf(stdout, "Lines: %d\n", total)
+	_, _ = fmt.Fprintf(stdout, "Matched: %d\n", matched)
+	_, _ = fmt.Fprintf(stdout, "Ignored (ignoreregex): %d\n", ignored)
+	_, _ = fmt.Fprintf(stdout, "Unmatched: %d\n", int64(total)-int64(matched)-ignored)
+	_, _ = fmt.Fprintf(stdout, "Hosts: %d\n", len(hosts))
 	ips := make([]string, 0, len(hosts))
 	for ip := range hosts {
 		ips = append(ips, ip)
@@ -136,10 +136,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return hosts[ips[i]] > hosts[ips[j]]
 	})
 	for _, ip := range ips {
-		fmt.Fprintf(stdout, "  %-40s %d\n", ip, hosts[ip])
+		_, _ = fmt.Fprintf(stdout, "  %-40s %d\n", ip, hosts[ip])
 	}
 	for _, warning := range f.Warnings() {
-		fmt.Fprintf(stderr, "warning: %s\n", warning)
+		_, _ = fmt.Fprintf(stderr, "warning: %s\n", warning)
 	}
 	if matched == 0 {
 		return 1
@@ -152,6 +152,6 @@ func looksLikeRegex(s string) bool {
 }
 
 func fail(stderr io.Writer, err error) int {
-	fmt.Fprintf(stderr, "autoban-regex: %v\n", err)
+	_, _ = fmt.Fprintf(stderr, "autoban-regex: %v\n", err)
 	return 1
 }

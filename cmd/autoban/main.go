@@ -39,19 +39,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *version {
-		fmt.Fprintf(stdout, "autoban %s\n", engine.Version)
+		_, _ = fmt.Fprintf(stdout, "autoban %s\n", engine.Version)
 		return 0
 	}
 	dirs := resolveConfigDirs(*configFlag)
 	for _, dir := range dirs {
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			fmt.Fprintf(stderr, "autoban: configuration directory %q is not accessible\n", dir)
+			_, _ = fmt.Fprintf(stderr, "autoban: configuration directory %q is not accessible\n", dir)
 			return 1
 		}
 	}
 	global, err := config.LoadGlobal(dirs)
 	if err != nil {
-		fmt.Fprintf(stderr, "autoban: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "autoban: %v\n", err)
 		return 1
 	}
 	if *socket != "" {
@@ -75,7 +75,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	logger, cleanup, err := logging.Setup(global.LogLevel, global.LogTarget)
 	if err != nil {
-		fmt.Fprintf(stderr, "autoban: logging setup failed: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "autoban: logging setup failed: %v\n", err)
 		return 1
 	}
 	defer cleanup()
@@ -86,7 +86,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *validate {
-		fmt.Fprintln(stdout, "configuration OK")
+		_, _ = fmt.Fprintln(stdout, "configuration OK")
 		return 0
 	}
 	if err := e.Start(); err != nil {

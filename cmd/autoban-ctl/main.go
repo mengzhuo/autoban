@@ -37,7 +37,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *version {
-		fmt.Fprintf(stdout, "autoban-ctl %s\n", engine.Version)
+		_, _ = fmt.Fprintf(stdout, "autoban-ctl %s\n", engine.Version)
 		return 0
 	}
 	rest := fs.Args()
@@ -53,14 +53,14 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	client.Timeout = *timeout
 
 	if err := run(client, rest, *jsonOut, stdout); err != nil {
-		fmt.Fprintf(stderr, "autoban-ctl: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "autoban-ctl: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
 func usage(fs *flag.FlagSet, w io.Writer) {
-	fmt.Fprintf(w, `Usage: autoban-ctl [options] <command> [args]
+	_, _ = fmt.Fprintf(w, `Usage: autoban-ctl [options] <command> [args]
 
 Commands:
   status [jail]              show server or jail status
@@ -114,7 +114,7 @@ func run(c *api.Client, args []string, jsonOut bool, w io.Writer) error {
 		if jsonOut {
 			return printJSON(w, out)
 		}
-		fmt.Fprintln(w, "pong")
+		_, _ = fmt.Fprintln(w, "pong")
 		return nil
 	case "version":
 		var out api.Value
@@ -124,7 +124,7 @@ func run(c *api.Client, args []string, jsonOut bool, w io.Writer) error {
 		if jsonOut {
 			return printJSON(w, out)
 		}
-		fmt.Fprintf(w, "autoban %s\n", out.Value)
+		_, _ = fmt.Fprintf(w, "autoban %s\n", out.Value)
 		return nil
 	case "status":
 		if len(rest) > 0 {
@@ -199,7 +199,7 @@ func run(c *api.Client, args []string, jsonOut bool, w io.Writer) error {
 		if jsonOut {
 			return printJSON(w, out)
 		}
-		fmt.Fprintf(w, "Banned %s in %s until %s\n", out.IP, rest[0], formatUntil(out))
+		_, _ = fmt.Fprintf(w, "Banned %s in %s until %s\n", out.IP, rest[0], formatUntil(out))
 		return nil
 	case "unbanip":
 		if len(rest) < 2 {
@@ -222,7 +222,7 @@ func run(c *api.Client, args []string, jsonOut bool, w io.Writer) error {
 		if jsonOut {
 			return printJSON(w, out)
 		}
-		fmt.Fprintln(w, out.Value)
+		_, _ = fmt.Fprintln(w, out.Value)
 		return nil
 	case "set":
 		if len(rest) < 3 {
@@ -244,7 +244,7 @@ func message(c *api.Client, req api.Request, jsonOut bool, w io.Writer) error {
 	if jsonOut {
 		return printJSON(w, out)
 	}
-	fmt.Fprintln(w, out.Message)
+	_, _ = fmt.Fprintln(w, out.Message)
 	return nil
 }
 
@@ -253,19 +253,19 @@ func printJSON(w io.Writer, v any) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(w, string(b))
+	_, _ = fmt.Fprintln(w, string(b))
 	return nil
 }
 
 func printServerStatus(w io.Writer, st api.ServerStatus) {
-	fmt.Fprintln(w, "Status")
-	fmt.Fprintf(w, "|- Version: %s\n", st.Version)
-	fmt.Fprintf(w, "|- Number of jail: %d\n", st.JailCount)
+	_, _ = fmt.Fprintln(w, "Status")
+	_, _ = fmt.Fprintf(w, "|- Version: %s\n", st.Version)
+	_, _ = fmt.Fprintf(w, "|- Number of jail: %d\n", st.JailCount)
 	if len(st.Jails) == 0 {
-		fmt.Fprintln(w, "`- Jail list:")
+		_, _ = fmt.Fprintln(w, "`- Jail list:")
 		return
 	}
-	fmt.Fprintf(w, "`- Jail list: %s\n", strings.Join(st.Jails, ", "))
+	_, _ = fmt.Fprintf(w, "`- Jail list: %s\n", strings.Join(st.Jails, ", "))
 }
 
 func printJailStatus(w io.Writer, st api.JailStatus) {
@@ -273,36 +273,36 @@ func printJailStatus(w io.Writer, st api.JailStatus) {
 	if !st.Started {
 		suffix = " (stopped)"
 	}
-	fmt.Fprintf(w, "Status for the jail: %s%s\n", st.Name, suffix)
-	fmt.Fprintln(w, "|- Filter")
-	fmt.Fprintf(w, "|  |- Currently failed: %d\n", st.CurrentlyFailed)
-	fmt.Fprintf(w, "|  |- Total failed: %d\n", st.TotalFailed)
+	_, _ = fmt.Fprintf(w, "Status for the jail: %s%s\n", st.Name, suffix)
+	_, _ = fmt.Fprintln(w, "|- Filter")
+	_, _ = fmt.Fprintf(w, "|  |- Currently failed: %d\n", st.CurrentlyFailed)
+	_, _ = fmt.Fprintf(w, "|  |- Total failed: %d\n", st.TotalFailed)
 	if len(st.FilterWarnings) > 0 {
-		fmt.Fprintf(w, "|  |- Warnings: %s\n", strings.Join(st.FilterWarnings, "; "))
+		_, _ = fmt.Fprintf(w, "|  |- Warnings: %s\n", strings.Join(st.FilterWarnings, "; "))
 	}
-	fmt.Fprintf(w, "|  `- File list: %s\n", strings.Join(st.Files, ", "))
-	fmt.Fprintln(w, "`- Actions")
-	fmt.Fprintf(w, "   |- Currently banned: %d\n", st.CurrentlyBanned)
-	fmt.Fprintf(w, "   |- Total banned: %d\n", st.TotalBanned)
+	_, _ = fmt.Fprintf(w, "|  `- File list: %s\n", strings.Join(st.Files, ", "))
+	_, _ = fmt.Fprintln(w, "`- Actions")
+	_, _ = fmt.Fprintf(w, "   |- Currently banned: %d\n", st.CurrentlyBanned)
+	_, _ = fmt.Fprintf(w, "   |- Total banned: %d\n", st.TotalBanned)
 	if len(st.BannedIPs) == 0 {
-		fmt.Fprintln(w, "   `- Banned IP list:")
+		_, _ = fmt.Fprintln(w, "   `- Banned IP list:")
 	} else {
-		fmt.Fprintf(w, "   `- Banned IP list: %s\n", strings.Join(st.BannedIPs, " "))
+		_, _ = fmt.Fprintf(w, "   `- Banned IP list: %s\n", strings.Join(st.BannedIPs, " "))
 	}
-	fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w)
 	mode := ""
 	if st.FilterMode != "" {
 		mode = " mode=" + st.FilterMode
 	}
-	fmt.Fprintf(w, "Configuration: filter=%s%s backend=%s maxretry=%d findtime=%s bantime=%s usedns=%s\n",
+	_, _ = fmt.Fprintf(w, "Configuration: filter=%s%s backend=%s maxretry=%d findtime=%s bantime=%s usedns=%s\n",
 		st.Filter, mode, st.Backend, st.MaxRetry, time.Duration(st.FindTime)*time.Second, banTimeString(st.BanTime), st.UsedNS)
-	fmt.Fprintf(w, "Ignore IP: %s\n", strings.Join(st.IgnoreIP, " "))
-	fmt.Fprintf(w, "Actions: %s\n", strings.Join(st.Actions, ", "))
+	_, _ = fmt.Fprintf(w, "Ignore IP: %s\n", strings.Join(st.IgnoreIP, " "))
+	_, _ = fmt.Fprintf(w, "Actions: %s\n", strings.Join(st.Actions, ", "))
 }
 
 func printBanned(w io.Writer, bans []api.BanInfo) {
 	if len(bans) == 0 {
-		fmt.Fprintln(w, "No banned IPs")
+		_, _ = fmt.Fprintln(w, "No banned IPs")
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
@@ -316,7 +316,7 @@ func printBanned(w io.Writer, bans []api.BanInfo) {
 
 func printFailures(w io.Writer, fs []api.FailureInfo) {
 	if len(fs) == 0 {
-		fmt.Fprintln(w, "No failures")
+		_, _ = fmt.Fprintln(w, "No failures")
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)

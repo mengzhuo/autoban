@@ -888,6 +888,7 @@ func TestLoadSampleConfig(t *testing.T) {
 	}
 	if sshd == nil {
 		t.Fatal("sshd jail not found")
+		return
 	}
 	if wordpress == nil || wordpress.Enabled || wordpress.Filter != "wordpress" {
 		t.Fatalf("wordpress = %#v", wordpress)
