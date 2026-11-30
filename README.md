@@ -7,6 +7,8 @@
 ![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
+[![Go Reference](https://pkg.go.dev/badge/github.com/mengzhuo/autoban.svg)](https://pkg.go.dev/github.com/mengzhuo/autoban)
+[![Coverage](https://codecov.io/gh/mengzhuo/autoban/branch/main/graph/badge.svg)](https://codecov.io/gh/mengzhuo/autoban)
 [![GitHub](https://img.shields.io/badge/GitHub-mengzhuo%2Fautoban-181717?logo=github)](https://github.com/mengzhuo/autoban)
 [![CI](https://github.com/mengzhuo/autoban/actions/workflows/ci.yml/badge.svg)](https://github.com/mengzhuo/autoban/actions/workflows/ci.yml)
 
@@ -306,6 +308,7 @@ autoban contains no fail2ban source code and is not wire-compatible with `fail2b
 make build      # build all three commands
 make test       # unit + end-to-end tests
 make race       # race detector
+make cover      # internal package coverage
 make vet        # go vet
 make demo       # end-to-end demo
 go test ./internal/filter -run TestReal -v   # sanitized real-world log fixtures
@@ -354,7 +357,7 @@ The detailed documentation is currently written in Chinese. The English README a
 
 ## Contributing
 
-Issues and pull requests are welcome at <https://github.com/mengzhuo/autoban>.
+Issues and pull requests are welcome at <https://github.com/mengzhuo/autoban>. See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test and release instructions.
 
 ## License
 

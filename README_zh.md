@@ -7,6 +7,8 @@
 ![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
+[![Go Reference](https://pkg.go.dev/badge/github.com/mengzhuo/autoban.svg)](https://pkg.go.dev/github.com/mengzhuo/autoban)
+[![Coverage](https://codecov.io/gh/mengzhuo/autoban/branch/main/graph/badge.svg)](https://codecov.io/gh/mengzhuo/autoban)
 [![GitHub](https://img.shields.io/badge/GitHub-mengzhuo%2Fautoban-181717?logo=github)](https://github.com/mengzhuo/autoban)
 [![CI](https://github.com/mengzhuo/autoban/actions/workflows/ci.yml/badge.svg)](https://github.com/mengzhuo/autoban/actions/workflows/ci.yml)
 
@@ -306,6 +308,7 @@ make packages  # 同时构建
 make build      # 构建三个命令
 make test       # 单元 + 端到端测试
 make race       # race detector
+make cover      # 内部包覆盖率
 make vet        # go vet
 make demo       # 端到端演示
 go test ./internal/filter -run TestReal -v   # 脱敏真实日志样本
@@ -352,7 +355,7 @@ scripts/demo.sh     端到端演示
 
 ## 参与贡献
 
-欢迎提交 Issue 和 Pull Request：<https://github.com/mengzhuo/autoban>
+欢迎提交 Issue 和 Pull Request：<https://github.com/mengzhuo/autoban>。构建、测试和发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## License
 

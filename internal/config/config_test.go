@@ -109,6 +109,273 @@ func TestParseActionRefs(t *testing.T) {
 	}
 }
 
+func TestParseDurationValues(t *testing.T) {
+	cases := map[string]time.Duration{
+		"600":   600 * time.Second,
+		"1h30m": 90 * time.Minute,
+		"2d":    48 * time.Hour,
+		"1w":    7 * 24 * time.Hour,
+		"1mo":   30 * 24 * time.Hour,
+		"1y":    365 * 24 * time.Hour,
+		"-1":    -time.Second,
+		"+2m":   2 * time.Minute,
+		"1.5s":  1500 * time.Millisecond,
+	}
+	for in, want := range cases {
+		got, err := ParseDuration(in)
+		if err != nil || got != want {
+			t.Fatalf("%q = %s, %v; want %s", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "x", "1x", "1h30"} {
+		if _, err := ParseDuration(in); err == nil {
+			t.Fatalf("%q should be invalid", in)
+		}
+	}
+	if got, err := ParseDurationSeconds("1h30m"); err != nil || got != 5400 {
+		t.Fatalf("seconds = %d, %v", got, err)
+	}
+	if got := FormatDuration(90 * time.Minute); got != "1h30m0s" {
+		t.Fatalf("format = %q", got)
+	}
+	if got := FormatDuration(-time.Minute); got != "-1m0s" {
+		t.Fatalf("negative format = %q", got)
+	}
+}
+
+func TestINIErrorsAndSyntax(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{"bad-section", "[x\n"},
+		{"missing-sep", "[x]\nkey\n"},
+		{"empty-key", "[x]\n=value\n"},
+		{"empty-section", "[]\n"},
+	} {
+		path := filepath.Join(dir, tc.name+".conf")
+		if err := os.WriteFile(path, []byte(tc.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := New().LoadFile(path); err == nil {
+			t.Fatalf("%s: expected parse error", tc.name)
+		}
+	}
+
+	path := filepath.Join(dir, "ok.conf")
+	if err := os.WriteFile(path, []byte("\ufeff[x]\nkey: value\n; comment\n# comment\n  more\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := New()
+	if err := c.LoadFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := c.Resolve("x", "key", nil); err != nil || v != "value\nmore" {
+		t.Fatalf("value = %q, %v", v, err)
+	}
+}
+
+func TestInterpolationAndIncludeCycles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cycle.conf")
+	if err := os.WriteFile(path, []byte("[x]\na = %(b)s\nb = %(a)s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := New()
+	if err := c.LoadFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Resolve("x", "a", nil); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("interpolation cycle error = %v", err)
+	}
+
+	a := filepath.Join(dir, "a.conf")
+	b := filepath.Join(dir, "b.conf")
+	if err := os.WriteFile(a, []byte("[INCLUDES]\nbefore = b.conf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("[INCLUDES]\nbefore = a.conf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := New().LoadFile(a); err == nil || !strings.Contains(err.Error(), "include cycle") {
+		t.Fatalf("include cycle error = %v", err)
+	}
+}
+
+func TestLoadFilterAndActionSpecs(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "filter.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "action.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	filterText := `[Definition]
+failregex = ^bad <HOST>$
+ignoreregex = ^ignore
+prefregex = ^PREFIX <F-CONTENT>.+</F-CONTENT>$
+datepattern = %Y-%m-%d %H:%M:%S
+maxlines = 3
+usedns = no
+ignorecommand = exit 1
+
+[Init]
+suffix = [a-z]+
+`
+	if err := os.WriteFile(filepath.Join(dir, "filter.d", "demo.conf"), []byte(filterText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fs, err := LoadFilter("demo", []string{dir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs.FailRegex) != 1 || len(fs.IgnoreRegex) != 1 || fs.MaxLines != 3 || fs.UsedNS != "no" || fs.IgnoreCommand != "exit 1" || fs.DatePattern == "" {
+		t.Fatalf("filter = %#v", fs)
+	}
+	actionText := `[Definition]
+actioncheck = true
+actionstart = true
+actionstop = true
+actionban = echo <ip>
+actionunban = true
+actionflush = true
+actionreload = true
+timeout = 5s
+
+[Init]
+name = demo
+`
+	if err := os.WriteFile(filepath.Join(dir, "action.d", "demo.conf"), []byte(actionText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	as, err := LoadAction(ActionRef{Name: "demo", Params: map[string]string{"name": "override"}}, []string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if as.Timeout != 5*time.Second || as.Params["name"] != "override" || as.Ban == "" || as.Flush == "" || as.Reload == "" {
+		t.Fatalf("action = %#v", as)
+	}
+}
+
+func TestLoadGlobalFallback(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "fail2ban.conf"), []byte("[Definition]\nsocket = /tmp/fallback.sock\nloglevel = DEBUG\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g, err := LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Socket != "/tmp/fallback.sock" || g.LogLevel != "DEBUG" {
+		t.Fatalf("global = %#v", g)
+	}
+	empty := t.TempDir()
+	g, err = LoadGlobal([]string{empty})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Socket == "" || g.DBFile == "" || g.MetricsAddr != "" {
+		t.Fatalf("defaults = %#v", g)
+	}
+}
+
+func TestHelperFunctions(t *testing.T) {
+	if got := splitList("a b\nc\r\nd"); len(got) != 4 || got[3] != "d" {
+		t.Fatalf("splitList = %#v", got)
+	}
+	if got := splitIgnoreIPs("1.2.3.4, 5.6.7.8\n::1"); len(got) != 3 {
+		t.Fatalf("splitIgnoreIPs = %#v", got)
+	}
+	if got := splitNonEmptyLines("a\n\n b \r\n"); len(got) != 2 || got[1] != "b" {
+		t.Fatalf("splitNonEmptyLines = %#v", got)
+	}
+	if !parseBool("yes", false) || parseBool("no", true) || !parseBool("junk", true) {
+		t.Fatal("parseBool mismatch")
+	}
+	if got := splitTopLevelActions(`a[x="1,2"], b`); len(got) != 2 || got[1] != " b" {
+		t.Fatalf("actions = %#v", got)
+	}
+	if got := splitTopLevel("a,b(c,d)", ','); len(got) != 2 {
+		t.Fatalf("splitTopLevel = %#v", got)
+	}
+	if got := indexUnquoted(`a="x,y"`, '='); got != 1 {
+		t.Fatalf("indexUnquoted = %d", got)
+	}
+	if got, err := unquoteValue(`"a\"b"`); err != nil || got != `a"b` {
+		t.Fatalf("unquote = %q, %v", got, err)
+	}
+	if got, err := unquoteValue(`'a\\b'`); err != nil || got != `a\b` {
+		t.Fatalf("unquote slash = %q, %v", got, err)
+	}
+	if got, err := unquoteValue("plain"); err != nil || got != "plain" {
+		t.Fatalf("unquote plain = %q, %v", got, err)
+	}
+}
+
+func TestLoadFilterAndActionErrors(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := LoadFilter("missing", []string{dir}, nil); err == nil {
+		t.Fatal("expected missing filter error")
+	}
+	if _, err := LoadAction(ActionRef{Name: "missing"}, []string{dir}); err == nil {
+		t.Fatal("expected missing action error")
+	}
+	if _, err := LoadFilter("", []string{dir}, nil); err == nil {
+		t.Fatal("expected empty filter error")
+	}
+	if _, err := LoadAction(ActionRef{}, []string{dir}); err == nil {
+		t.Fatal("expected empty action error")
+	}
+}
+
+func TestLoadJailsValidation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "jail.local")
+	text := `[bad-maxretry]
+enabled = true
+filter = x
+logpath = /tmp/x
+action = dummy
+maxretry = 0
+
+[bad-usedns]
+enabled = true
+filter = x
+logpath = /tmp/x
+action = dummy
+usedns = bogus
+`
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadJails([]string{dir}, time.Second); err == nil {
+		t.Fatal("expected validation error")
+	}
+
+	if err := os.WriteFile(path, []byte("[missing-filter]\nenabled = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadJails([]string{dir}, time.Second); err == nil {
+		t.Fatal("expected missing filter logpath error")
+	}
+}
+
+func TestParseActionRefErrors(t *testing.T) {
+	for _, in := range []string{"x[a]", "x[a=b] trailing", "[a=b]"} {
+		if _, err := ParseActionRefs(in); err == nil {
+			t.Fatalf("%q should be invalid", in)
+		}
+	}
+	refs, err := ParseActionRefs(`x[name="a,b", note='it\'s']`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].Params["name"] != "a,b" || refs[0].Params["note"] != "it's" {
+		t.Fatalf("refs = %#v", refs)
+	}
+}
+
 func TestBanTimeMultiplier(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "jail.local")

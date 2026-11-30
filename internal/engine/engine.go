@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mengzhuo/autoban"
 	"github.com/mengzhuo/autoban/internal/action"
 	"github.com/mengzhuo/autoban/internal/api"
 	"github.com/mengzhuo/autoban/internal/backend"
@@ -31,7 +32,7 @@ import (
 )
 
 // Version is the autoban release version.
-const Version = "0.1.0"
+const Version = autoban.Version
 
 // Engine is the daemon.
 type Engine struct {

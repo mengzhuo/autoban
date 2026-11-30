@@ -1,8 +1,8 @@
 BIN := bin
 GO ?= go
-VERSION ?= $(shell sed -n 's/.*const Version = "\([^"]*\)".*/\1/p' internal/engine/engine.go)
+VERSION ?= $(shell sed -n 's/.*const Version = "\([^"]*\)".*/\1/p' version.go)
 
-.PHONY: all build test race vet demo deb apk packages clean clean-packages
+.PHONY: all build test race vet cover demo deb apk packages clean clean-packages
 
 all: build
 
@@ -20,6 +20,10 @@ race:
 
 vet:
 	$(GO) vet ./...
+
+cover:
+	$(GO) test -covermode=atomic -coverprofile=coverage.out ./internal/...
+	$(GO) tool cover -func=coverage.out | tail -1
 
 demo: build
 	./scripts/demo.sh

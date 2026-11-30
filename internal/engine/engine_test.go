@@ -3,6 +3,7 @@ package engine_test
 import (
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -314,6 +315,255 @@ func TestEngineMetricsEndpoint(t *testing.T) {
 			t.Fatalf("missing %q in metrics:\n%s", want, body)
 		}
 	}
+}
+
+func TestEngineBuildError(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "autoban.conf"), "[Definition]\nsocket = "+filepath.Join(dir, "x.sock")+"\npidfile = "+filepath.Join(dir, "x.pid")+"\ndbfile = "+filepath.Join(dir, "x.db")+"\n")
+	writeFile(t, filepath.Join(dir, "jail.local"), "[bad]\nenabled = true\nfilter = missing\nlogpath = /tmp/x\naction = missing\n")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err == nil {
+		t.Fatal("expected build error")
+	}
+}
+
+func TestEngineReloadRejectsBadConfig(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, client, _ := startEngine(t, dir)
+	defer e.Stop()
+
+	writeFile(t, filepath.Join(dir, "jail.local"), "this is not ini\n")
+	if err := client.Do(api.Request{Cmd: "reload"}, nil); err == nil {
+		t.Fatal("expected reload error")
+	}
+	var st api.JailStatus
+	if err := client.Do(api.Request{Cmd: "status", Jail: "demo"}, &st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Started {
+		t.Fatal("old jail stopped after failed reload")
+	}
+}
+
+func TestEngineRuntimeOptionsAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, client, _ := startEngine(t, dir)
+	defer e.Stop()
+
+	for _, tc := range []struct {
+		key, value string
+	}{
+		{"maxretry", "7"},
+		{"findtime", "2m"},
+		{"bantime", "3m"},
+		{"usedns", "no"},
+		{"maxlines", "4"},
+		{"ignorecommand", "exit 1"},
+		{"bantime.increment", "true"},
+		{"bantime.factor", "3"},
+		{"bantime.maxtime", "2h"},
+		{"bantime.rndtime", "5s"},
+		{"bantime.multiplier", "20s"},
+	} {
+		if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo", Args: []string{tc.key, tc.value}}, nil); err != nil {
+			t.Fatalf("set %s: %v", tc.key, err)
+		}
+		var v api.Value
+		if err := client.Do(api.Request{Cmd: "jail.get", Jail: "demo", Args: []string{tc.key}}, &v); err != nil {
+			t.Fatalf("get %s: %v", tc.key, err)
+		}
+		if v.Value == "" {
+			t.Fatalf("empty value for %s", tc.key)
+		}
+	}
+	if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo", Args: []string{"maxretry", "0"}}, nil); err == nil {
+		t.Fatal("expected invalid maxretry error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo", Args: []string{"unknown", "x"}}, nil); err == nil {
+		t.Fatal("expected unknown option error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.get", Jail: "demo", Args: []string{"unknown"}}, nil); err == nil {
+		t.Fatal("expected unknown get error")
+	}
+	if err := client.Do(api.Request{Cmd: "nope"}, nil); err == nil {
+		t.Fatal("expected unknown command error")
+	}
+	if err := client.Do(api.Request{Cmd: "status", Jail: "missing"}, nil); err == nil {
+		t.Fatal("expected missing jail error")
+	}
+	var status api.ServerStatus
+	if err := client.Do(api.Request{Cmd: "status"}, &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.JailCount == 0 {
+		t.Fatal("server status has no jails")
+	}
+}
+
+func TestEngineMetricsDisabledAndStopIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, _, _ := startEngine(t, dir)
+	if addr := e.MetricsAddr(); addr != "" {
+		t.Fatalf("metrics unexpectedly enabled: %s", addr)
+	}
+	e.Stop()
+	e.Stop()
+}
+
+func TestEngineStartRequiresBuild(t *testing.T) {
+	e := engine.New(nil, &config.Global{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Start(); err == nil {
+		t.Fatal("expected start error before Build")
+	}
+}
+
+func TestEngineStartActionFailureAndPIDLock(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	writeFile(t, filepath.Join(dir, "action.d", "dummy.conf"), `[Definition]
+actioncheck = exit 1
+actionban = true
+actionunban = true
+
+[Init]
+name = default
+logpath = /dev/null
+`)
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	e := engine.New([]string{dir}, g, logger)
+	if err := e.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(); err == nil {
+		t.Fatal("expected action check failure")
+	}
+	e.Stop()
+
+	writeConfig(t, dir, "1h")
+	g2, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1 := engine.New([]string{dir}, g2, logger)
+	if err := e1.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e1.Start(); err != nil {
+		t.Fatal(err)
+	}
+	e2 := engine.New([]string{dir}, g2, logger)
+	if err := e2.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.Start(); err == nil {
+		t.Fatal("expected second instance PID/socket error")
+	}
+	e1.Stop()
+}
+
+func TestEngineControlCommands(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, client, g := startEngine(t, dir)
+	defer e.Stop()
+
+	var st api.JailStatus
+	if err := client.Do(api.Request{Cmd: "status", Jail: "demo"}, &st); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Do(api.Request{Cmd: "jail.status", Jail: ""}, nil); err == nil {
+		t.Fatal("expected jail.status error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.start", Jail: "demo"}, nil); err == nil {
+		t.Fatal("expected already started error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.banip", Jail: "demo"}, nil); err == nil {
+		t.Fatal("expected missing ban IP error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.unbanip", Jail: "demo"}, nil); err == nil {
+		t.Fatal("expected missing unban IP error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.get", Jail: "demo"}, nil); err == nil {
+		t.Fatal("expected missing get option error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo"}, nil); err == nil {
+		t.Fatal("expected missing set args error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.stop", Jail: "demo"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Do(api.Request{Cmd: "jail.stop", Jail: "demo"}, nil); err == nil {
+		t.Fatal("expected already stopped error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.restart", Jail: "demo"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var ban api.BanInfo
+	if err := client.Do(api.Request{Cmd: "jail.banip", Jail: "demo", Args: []string{"203.0.113.70"}}, &ban); err != nil {
+		t.Fatal(err)
+	}
+	if ban.IP != "203.0.113.70" {
+		t.Fatalf("ban = %#v", ban)
+	}
+	var banned []api.BanInfo
+	if err := client.Do(api.Request{Cmd: "jail.banned", Jail: "demo"}, &banned); err != nil || len(banned) != 1 {
+		t.Fatalf("banned = %#v, %v", banned, err)
+	}
+	var failures []api.FailureInfo
+	if err := client.Do(api.Request{Cmd: "jail.failures", Jail: "demo"}, &failures); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Do(api.Request{Cmd: "jail.unbanip", Jail: "demo", Args: []string{"203.0.113.70"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Do(api.Request{Cmd: "jail.unbanip", Jail: "demo", Args: []string{"203.0.113.70"}}, nil); err == nil {
+		t.Fatal("expected already unbanned error")
+	}
+	if err := client.Do(api.Request{Cmd: "jail.flush", Jail: "demo"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Do(api.Request{Cmd: "jail.get", Jail: "demo", Args: []string{"filter"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo", Args: []string{"maxretry", "9"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Do(api.Request{Cmd: "status", Jail: "missing"}, nil); err == nil {
+		t.Fatal("expected status missing jail error")
+	}
+	if _, err := engine.LoadGlobalForCLI([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	_ = g
+	e.Stop()
+	e.Wait()
+}
+
+func TestEngineStaleSocket(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", g.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ln.Close()
+	e, _, _ := startEngine(t, dir)
+	e.Stop()
 }
 
 func TestEnginePersistenceAndManualUnban(t *testing.T) {

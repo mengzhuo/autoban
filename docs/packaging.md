@@ -25,7 +25,7 @@ dist/apk-keys/*.rsa.pub
 - Debian 包：`dpkg-deb`（Debian/Ubuntu 自带）。
 - Alpine 包：`docker`。`scripts/build-apk.sh` 会生成源码 tarball，并在 `golang:1.26-alpine` 中运行 `abuild`。如果构建机是 arm64，Docker 会使用 arm64 镜像并生成 aarch64 包；包架构跟随构建容器。
 
-`VERSION` 默认从 `internal/engine/engine.go` 的 `Version` 常量读取，也可以覆盖：
+`VERSION` 默认从 `version.go` 的 `Version` 常量读取，也可以覆盖：
 
 ```bash
 make VERSION=0.2.0 packages

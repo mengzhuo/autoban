@@ -91,3 +91,53 @@ func TestPersistenceDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOpenEmptyAndUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "empty.db")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, state, err := Open(path, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Jails) != 0 {
+		t.Fatalf("state = %#v", state)
+	}
+
+	if _, _, err := Open(dir, testLogger()); err == nil {
+		t.Fatal("expected read-directory error")
+	}
+}
+
+func TestSaveErrors(t *testing.T) {
+	st, _, err := Open("/proc/autoban.db", testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(nil); err == nil {
+		t.Fatal("expected save error for /proc")
+	}
+
+	dir := t.TempDir()
+	bad := &Store{path: dir, log: testLogger(), mu: make(chan struct{}, 1)}
+	bad.mu <- struct{}{}
+	if err := bad.Save(nil); err == nil {
+		t.Fatal("expected rename-to-directory error")
+	}
+}
+
+func TestOpenNewerVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	if err := os.WriteFile(path, []byte(`{"version":99,"jails":{"sshd":{}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, state, err := Open(path, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := state.Jails["sshd"]; !ok {
+		t.Fatalf("state = %#v", state)
+	}
+}

@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,6 +71,175 @@ func TestPrefRegexWithContentMarkers(t *testing.T) {
 	}
 	if _, ok := f.Match("PREFIX bad from 198.51.100.2", time.Now()); !ok {
 		t.Fatal("expected prefixed match")
+	}
+}
+
+func TestCompileErrors(t *testing.T) {
+	for _, opts := range []Options{
+		{Name: "empty"},
+		{Name: "nohost", FailRegex: []string{`^bad$`}},
+		{Name: "invalid", FailRegex: []string{`[`}},
+		{Name: "pre", PreRegex: `[`, FailRegex: []string{`^<HOST>$`}},
+		{Name: "tag", FailRegex: []string{`^<F-BOGUS> <HOST>$`}},
+		{Name: "content", FailRegex: []string{`^<F-CONTENT> <HOST>$`}},
+	} {
+		if _, err := Compile(opts); err == nil {
+			t.Fatalf("%s: expected error", opts.Name)
+		}
+	}
+}
+
+func TestFilterAccessorsAndStats(t *testing.T) {
+	f, err := Compile(Options{
+		Name:        "stats",
+		FailRegex:   []string{`^bad from <HOST>$`},
+		IgnoreRegex: []string{`from 192\.0\.2\.1$`},
+		PreRegex:    `^PREFIX <F-CONTENT>.+</F-CONTENT>$`,
+		MaxLines:    5,
+		UsedNS:      "no",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Name() != "stats" || f.MaxLines() != 5 || f.UsedNS() != "no" {
+		t.Fatalf("accessors: %q %d %q", f.Name(), f.MaxLines(), f.UsedNS())
+	}
+	now := time.Now()
+	if _, ok := f.Match("PREFIX bad from 203.0.113.1", now); !ok {
+		t.Fatal("expected match")
+	}
+	if _, ok := f.Match("PREFIX bad from 192.0.2.1", now); ok {
+		t.Fatal("expected ignore")
+	}
+	m, i := f.Stats()
+	if m != 1 || i != 1 {
+		t.Fatalf("stats = %d/%d", m, i)
+	}
+	if len(f.Warnings()) != 0 {
+		t.Fatalf("warnings = %#v", f.Warnings())
+	}
+}
+
+func TestPrefRegexWithoutContentMarkers(t *testing.T) {
+	f, err := Compile(Options{
+		Name:      "pre",
+		PreRegex:  `^PREFIX .*$`,
+		FailRegex: []string{`^bad from <HOST>$`},
+		UsedNS:    "no",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.Match("PREFIX bad from 203.0.113.1", time.Now()); ok {
+		t.Fatal("line should not match without F-CONTENT")
+	}
+}
+
+func TestDatePatternsMore(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.Local)
+	cases := []struct {
+		pattern string
+		line    string
+		want    time.Time
+	}{
+		{"%Y-%m-%d %H:%M:%S", "2024-03-04 05:06:07 hello", time.Date(2024, 3, 4, 5, 6, 7, 0, time.Local)},
+		{"%b %e %H:%M:%S", "Mar  4 05:06:07 hello", time.Date(2026, 3, 4, 5, 6, 7, 0, time.Local)},
+		{"%s", "1709528767 hello", time.Unix(1709528767, 0).In(time.Local)},
+		{"%Y-%m-%dT%H:%M:%S%z | %Y/%m/%d", "2024/03/04 hello", time.Date(2024, 3, 4, 0, 0, 0, 0, time.Local)},
+	}
+	for _, tc := range cases {
+		p, warns, err := newDateParser(tc.pattern)
+		if err != nil {
+			t.Fatalf("%s: %v (warnings %v)", tc.pattern, err, warns)
+		}
+		got, ok := parseLogTime(tc.line, p, now)
+		if !ok || !got.Equal(tc.want) {
+			t.Fatalf("pattern %q: got %v, want %v", tc.pattern, got, tc.want)
+		}
+	}
+	if _, _, err := newDateParser("%Q"); err == nil {
+		t.Fatal("expected unsupported directive error")
+	}
+	if _, ok := parseEpochText("not-a-number"); ok {
+		t.Fatal("invalid epoch parsed")
+	}
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{"1709528767", true},
+		{"1709528767000", true},
+		{"1709528767.5", true},
+		{"1709528767e3", true},
+		{"-1", true},
+		{"", false},
+	} {
+		if _, ok := parseEpochText(tc.in); ok != tc.want {
+			t.Fatalf("epoch %q = %v, want %v", tc.in, ok, tc.want)
+		}
+	}
+}
+
+func TestExpandRegexTokens(t *testing.T) {
+	for _, raw := range []string{
+		`^<HOST>$`,
+		`^<F-HOST>$`,
+		`^<ADDR>$`,
+		`^<IP4>$`,
+		`^<IP6>$`,
+		`^<SUBNET>$`,
+		`^<USER>$`,
+		`^<KNOWN> <MODERATE> <HARD> <INVALID> <HOST>$`,
+		`^<F-NOFAIL><F-DEF><F-ALT><F-MLFID>x</F-MLFID><HOST>$`,
+		`^<SKIPLINES><F-MLFGAINED><HOST>$`,
+	} {
+		expanded, used, err := expandRegex(raw, "no", false)
+		if err != nil {
+			t.Fatalf("%q: %v", raw, err)
+		}
+		if strings.Contains(raw, "HOST") && (!used || !strings.Contains(expanded, "(?P<host>")) {
+			t.Fatalf("%q: expanded=%q used=%v", raw, expanded, used)
+		}
+	}
+	if expanded, _, err := expandRegex(`^<HOST`, "no", false); err != nil || !strings.Contains(expanded, "<HOST") {
+		t.Fatalf("unclosed tag = %q, %v", expanded, err)
+	}
+	if _, _, err := expandRegex(`^<F-CONTENT><HOST>$`, "no", false); err == nil {
+		t.Fatal("expected content error")
+	}
+	if _, _, err := expandRegex(`^<F-CONTENT><HOST></F-CONTENT>$`, "no", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := hostPattern("no"); strings.Contains(got, "A-Za-z") {
+		t.Fatalf("usedns=no should not include hostnames: %s", got)
+	}
+	if got := hostPattern("warn"); !strings.Contains(got, "A-Za-z") {
+		t.Fatalf("usedns=warn should include hostnames: %s", got)
+	}
+	if got := subnetPattern(); !strings.Contains(got, "/") {
+		t.Fatalf("subnet = %s", got)
+	}
+	if !isTagName("F-USER") || isTagName("bad tag") || isTagName("") {
+		t.Fatal("isTagName mismatch")
+	}
+}
+
+func TestFilterDateFallback(t *testing.T) {
+	f, err := Compile(Options{
+		Name:        "date",
+		FailRegex:   []string{`^.*bad <HOST>$`},
+		DatePattern: "%Q",
+		UsedNS:      "no",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Warnings()) == 0 {
+		t.Fatal("expected datepattern warning")
+	}
+	m, ok := f.Match("2024-03-04T05:06:07Z bad 203.0.113.1", time.Now())
+	if !ok || m.Time.IsZero() {
+		t.Fatalf("fallback match = %#v %v", m, ok)
 	}
 }
 

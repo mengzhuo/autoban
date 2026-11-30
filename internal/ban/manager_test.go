@@ -263,6 +263,146 @@ func TestManualBanUnban(t *testing.T) {
 	}
 }
 
+func TestNewValidation(t *testing.T) {
+	now := time.Now()
+	cases := []Options{
+		{FindTime: 0, BanTime: time.Minute},
+		{FindTime: time.Minute, BanTime: 0},
+		{FindTime: time.Minute, BanTime: time.Minute, BanTimeMultiplier: -time.Second},
+		{FindTime: time.Minute, BanTime: time.Minute, IgnoreIP: []string{"not a host"}},
+	}
+	for i, opts := range cases {
+		opts.Now = func() time.Time { return now }
+		if _, err := New(opts); err == nil {
+			t.Fatalf("case %d: expected error", i)
+		}
+	}
+}
+
+func TestStatusFailuresFlushAndPurge(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	tr := newTestTracker(t, &now, Options{MaxRetry: 10, BanTime: time.Hour, DBPurgeAge: time.Hour})
+	tr.AddFailure("203.0.113.5", now, "a")
+	tr.AddFailure("203.0.113.5", now, "b")
+	tr.AddFailure("198.51.100.6", now, "c")
+
+	st := tr.Status(now)
+	if st.CurrentlyFailed != 2 || st.TotalFailed != 3 || st.FailureCounts["203.0.113.5"] != 2 {
+		t.Fatalf("status = %#v", st)
+	}
+	fs := tr.Failures(now)
+	if len(fs) != 2 || fs[0].IP != "198.51.100.6" || fs[1].Count != 2 {
+		t.Fatalf("failures = %#v", fs)
+	}
+
+	now = now.Add(11 * time.Minute)
+	if got := tr.Status(now).CurrentlyFailed; got != 0 {
+		t.Fatalf("after findtime failures = %d", got)
+	}
+	tr.AddFailure("203.0.113.7", now, "d")
+	tr.Purge(now)
+	if len(tr.Failures(now)) != 1 {
+		t.Fatalf("purge removed current failure")
+	}
+
+	tr.BanIP("203.0.113.8")
+	flushed := tr.Flush()
+	if len(flushed) != 1 || flushed[0].IP != "203.0.113.8" {
+		t.Fatalf("flushed = %#v", flushed)
+	}
+	if st := tr.Status(now); st.CurrentlyBanned != 0 || st.CurrentlyFailed != 0 {
+		t.Fatalf("status after flush = %#v", st)
+	}
+}
+
+func TestSettersAndHelpers(t *testing.T) {
+	now := time.Now()
+	tr := newTestTracker(t, &now, Options{MaxRetry: 1, BanTime: time.Minute, IgnoreIP: []string{"127.0.0.1"}})
+	if !IsIPv6("2001:db8::1") || IsIPv6("203.0.113.1") || IsIPv6("::ffff:192.0.2.1") {
+		t.Fatal("IsIPv6 mismatch")
+	}
+	if err := tr.SetMaxRetry(3); err != nil || tr.Options().MaxRetry != 3 {
+		t.Fatalf("maxretry = %v", err)
+	}
+	if err := tr.SetMaxRetry(0); err == nil {
+		t.Fatal("expected maxretry error")
+	}
+	if err := tr.SetFindTime(2 * time.Minute); err != nil || tr.Options().FindTime != 2*time.Minute {
+		t.Fatalf("findtime = %v", err)
+	}
+	if err := tr.SetFindTime(0); err == nil {
+		t.Fatal("expected findtime error")
+	}
+	if err := tr.SetBanTime(2 * time.Minute); err != nil || tr.Options().BanTime != 2*time.Minute {
+		t.Fatalf("bantime = %v", err)
+	}
+	if err := tr.SetBanTime(0); err == nil {
+		t.Fatal("expected bantime error")
+	}
+	if err := tr.SetIgnoreIP([]string{"192.0.2.0/24", "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if !tr.IsIgnored("192.0.2.1") || !tr.IsIgnored("example.com") {
+		t.Fatal("ignoreip did not apply")
+	}
+	if err := tr.SetIgnoreIP([]string{"bad host"}); err == nil {
+		t.Fatal("expected ignoreip error")
+	}
+	tr.SetBanTimeIncrement(true)
+	if !tr.Options().BanTimeIncrement {
+		t.Fatal("increment not set")
+	}
+	if err := tr.SetBanTimeFactor(3); err != nil || tr.Options().BanTimeFactor != 3 {
+		t.Fatalf("factor = %v", err)
+	}
+	if err := tr.SetBanTimeFactor(0); err == nil {
+		t.Fatal("expected factor error")
+	}
+	if err := tr.SetBanTimeMax(time.Hour); err != nil || tr.Options().BanTimeMax != time.Hour {
+		t.Fatalf("maxtime = %v", err)
+	}
+	if err := tr.SetBanTimeMax(-time.Second); err == nil {
+		t.Fatal("expected maxtime error")
+	}
+	if err := tr.SetBanTimeRnd(time.Second); err != nil || tr.Options().BanTimeRnd != time.Second {
+		t.Fatalf("rndtime = %v", err)
+	}
+	if err := tr.SetBanTimeRnd(-time.Second); err == nil {
+		t.Fatal("expected rndtime error")
+	}
+	if got := banCountDuration(0, 10*time.Second, time.Minute); got != time.Minute {
+		t.Fatalf("banCountDuration minimum = %s", got)
+	}
+	if got := banCountDuration(1, 0, time.Minute); got != time.Minute {
+		t.Fatalf("banCountDuration zero multiplier = %s", got)
+	}
+	if got := banCountDuration(1<<62, time.Hour, 0); got <= 0 {
+		t.Fatalf("banCountDuration overflow = %s", got)
+	}
+}
+
+func TestRestoreInvalidEntries(t *testing.T) {
+	now := time.Now()
+	tr := newTestTracker(t, &now, Options{MaxRetry: 1, BanTime: time.Minute})
+	tr.Restore(Snapshot{
+		Bans: []Ban{{IP: "bad host"}, {IP: "203.0.113.9", Start: now, Duration: time.Minute}},
+		Failures: map[string][]Failure{
+			"bad host": {{Time: now, Line: "x"}},
+			"":         {},
+		},
+		BanHistory: map[string][]time.Time{
+			"bad host":    {now},
+			"203.0.113.9": {now},
+		},
+	})
+	if !tr.IsBanned("203.0.113.9") {
+		t.Fatal("valid ban not restored")
+	}
+	if len(tr.Failures(now)) != 0 {
+		t.Fatalf("invalid failures restored: %#v", tr.Failures(now))
+	}
+}
+
 func TestSnapshotRestore(t *testing.T) {
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	tr := newTestTracker(t, &now, Options{MaxRetry: 1, BanTime: time.Hour})
