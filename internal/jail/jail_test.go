@@ -293,6 +293,24 @@ func TestJailHostResolutionIgnoreAndOptions(t *testing.T) {
 	if _, err := j.Get("unknown"); err == nil {
 		t.Fatal("expected unknown get error")
 	}
+	for key, value := range map[string]string{
+		"maxretry":           "0",
+		"findtime":           "bad",
+		"bantime":            "0",
+		"maxlines":           "0",
+		"usedns":             "bad",
+		"bantime.factor":     "0",
+		"bantime.maxtime":    "-1",
+		"bantime.rndtime":    "-1",
+		"bantime.multiplier": "-1",
+	} {
+		if err := j.Set(key, value); err == nil {
+			t.Fatalf("expected invalid value for %s", key)
+		}
+	}
+	if j.ignoredByCommand("203.0.113.30", "command-that-does-not-exist") {
+		t.Fatal("invalid ignorecommand should not ignore")
+	}
 	if familyOf("203.0.113.30") != "inet" || familyOf("2001:db8::1") != "inet6" {
 		t.Fatal("family mismatch")
 	}
@@ -324,6 +342,35 @@ func TestJailReapplyAndIgnoreCommand(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	if j.Status().TotalFailed != 0 {
 		t.Fatalf("ignored line was counted: %#v", j.Status())
+	}
+}
+
+func TestJailNilBackendAndNotStartedErrors(t *testing.T) {
+	f, err := filter.Compile(filter.Options{Name: "test", FailRegex: []string{`^BAD <HOST>$`}, UsedNS: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := ban.New(ban.Options{MaxRetry: 1, FindTime: time.Minute, BanTime: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := New(config.JailSpec{Name: "test", UsedNS: "no"}, f, tr, nil, nil, nil)
+	if _, err := j.BanIP("203.0.113.50"); err == nil {
+		t.Fatal("expected not-started ban error")
+	}
+	if err := j.UnbanIP("203.0.113.50"); err == nil {
+		t.Fatal("expected not-banned error")
+	}
+	if snap := j.BackendSnapshot(); len(snap.Files) != 0 {
+		t.Fatalf("snapshot = %#v", snap)
+	}
+
+	zero := &Jail{}
+	if snap := zero.BackendSnapshot(); len(snap.Files) != 0 {
+		t.Fatalf("zero snapshot = %#v", snap)
+	}
+	if err := zero.RestoreBackend(zero.BackendSnapshot()); err != nil {
+		t.Fatal(err)
 	}
 }
 

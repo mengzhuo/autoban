@@ -34,6 +34,9 @@ func TestActionSubstitutionAndLifecycle(t *testing.T) {
 		Timeout: 5 * time.Second,
 	}
 	a := New("jail1", spec, testLogger())
+	if a.Name() != "test" {
+		t.Fatalf("name = %q", a.Name())
+	}
 	ctx := context.Background()
 	if err := a.Check(ctx); err != nil {
 		t.Fatal(err)

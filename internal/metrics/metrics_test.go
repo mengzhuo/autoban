@@ -94,6 +94,18 @@ func TestHandler(t *testing.T) {
 
 func TestServer(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if _, err := Start("", func() Snapshot { return Snapshot{} }, logger); err == nil {
+		t.Fatal("expected empty address error")
+	}
+	if _, err := Start("bad-address", func() Snapshot { return Snapshot{} }, logger); err == nil {
+		t.Fatal("expected listen error")
+	}
+	if got := (&Server{}).Addr(); got != "" {
+		t.Fatalf("nil addr = %q", got)
+	}
+	if err := (&Server{}).Close(); err != nil {
+		t.Fatal(err)
+	}
 	srv, err := Start("127.0.0.1:0", func() Snapshot {
 		return Snapshot{Version: "test", Jails: []Jail{{Name: "sshd", CurrentlyBanned: 1}}}
 	}, logger)

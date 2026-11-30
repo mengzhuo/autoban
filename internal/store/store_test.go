@@ -128,6 +128,24 @@ func TestSaveErrors(t *testing.T) {
 	}
 }
 
+func TestSaveNilState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	st, _, err := Open(path, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(nil); err != nil {
+		t.Fatal(err)
+	}
+	_, state, err := Open(path, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Jails) != 0 {
+		t.Fatalf("state = %#v", state)
+	}
+}
+
 func TestOpenNewerVersion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	if err := os.WriteFile(path, []byte(`{"version":99,"jails":{"sshd":{}}}`), 0o600); err != nil {

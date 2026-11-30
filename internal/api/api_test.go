@@ -39,6 +39,25 @@ func serveOnce(t *testing.T, path string, resp Response) {
 	}()
 }
 
+func serveRaw(t *testing.T, path, raw string) {
+	t.Helper()
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		var req Request
+		_ = json.NewDecoder(conn).Decode(&req)
+		_, _ = conn.Write([]byte(raw))
+	}()
+}
+
 func TestClientDo(t *testing.T) {
 	path := tempSocket(t)
 	serveOnce(t, path, Response{OK: true, Data: json.RawMessage(`{"pong":true}`)})
@@ -86,5 +105,19 @@ func TestClientErrors(t *testing.T) {
 	client.Timeout = 200 * time.Millisecond
 	if err := client.Do(Request{Cmd: "ping"}, nil); err == nil || !strings.Contains(err.Error(), "connect") {
 		t.Fatalf("connect error = %v", err)
+	}
+
+	path = tempSocket(t)
+	serveRaw(t, path, "{bad json\n")
+	if err := NewClient(path).Do(Request{Cmd: "ping"}, nil); err == nil || !strings.Contains(err.Error(), "read response") {
+		t.Fatalf("bad response error = %v", err)
+	}
+
+	path = tempSocket(t)
+	serveOnce(t, path, Response{OK: true})
+	client = &Client{Socket: path}
+	var pong Pong
+	if err := client.Do(Request{Cmd: "ping"}, &pong); err != nil {
+		t.Fatalf("zero timeout: %v", err)
 	}
 }

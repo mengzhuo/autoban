@@ -1,6 +1,7 @@
 package ban
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -162,6 +163,46 @@ func TestLinearBanTimeMultiplierMax(t *testing.T) {
 			t.Fatal(err)
 		}
 		now = now.Add(time.Minute)
+	}
+}
+
+func TestSnapshotIncludesFailuresAndHistory(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	tr := newTestTracker(t, &now, Options{MaxRetry: 10, BanTime: time.Minute, DBPurgeAge: 24 * time.Hour})
+	tr.AddFailure("203.0.113.60", now, "bad")
+	if _, err := tr.BanIP("203.0.113.61"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Unban("203.0.113.61"); err != nil {
+		t.Fatal(err)
+	}
+	snap := tr.Snapshot(now)
+	if len(snap.Failures["203.0.113.60"]) != 1 || len(snap.BanHistory["203.0.113.61"]) != 1 {
+		t.Fatalf("snapshot = %#v", snap)
+	}
+	if tr.IsBanned("bad host") || tr.IsIgnored("bad host") {
+		t.Fatal("invalid host should not be banned/ignored")
+	}
+
+	restored := newTestTracker(t, &now, Options{MaxRetry: 10, BanTime: time.Minute})
+	restored.Restore(snap)
+	if len(restored.Failures(now)) != 1 || restored.Options().BanTime != time.Minute {
+		t.Fatalf("restored = %#v", restored.Failures(now))
+	}
+}
+
+func TestNormalizeIPHostnameEdges(t *testing.T) {
+	valid := []string{"example.com", "dm_arc.example.com", "a-b.example.com"}
+	for _, host := range valid {
+		if got, err := NormalizeIP(host); err != nil || got == "" {
+			t.Fatalf("%q = %q, %v", host, got, err)
+		}
+	}
+	invalid := []string{"-bad.example.com", "bad-.example.com", "a..b", "a b", strings.Repeat("a", 64) + ".com"}
+	for _, host := range invalid {
+		if _, err := NormalizeIP(host); err == nil {
+			t.Fatalf("%q should be invalid", host)
+		}
 	}
 }
 

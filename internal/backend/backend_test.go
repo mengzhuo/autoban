@@ -123,6 +123,21 @@ func TestFileBackendErrorsAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestFileBackendEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+	b := NewFileBackend([]string{dir}, 50*time.Millisecond, nil, nil, nil)
+	if b.interval != 100*time.Millisecond {
+		t.Fatalf("interval = %s", b.interval)
+	}
+	if err := b.ScanOnce(); err != nil {
+		t.Fatalf("directory scan: %v", err)
+	}
+	b.Stop()
+	b.report(nil)
+	missing := NewFileBackend([]string{filepath.Join(dir, "missing")}, time.Second, nil, nil, nil)
+	missing.report(nil)
+}
+
 func TestFileBackendFollowRotateTruncate(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "app.log")

@@ -331,6 +331,45 @@ func TestEngineBuildError(t *testing.T) {
 	}
 }
 
+func TestEngineBuildJailErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		jail string
+	}{
+		{"backend", "[demo]\nenabled = true\nfilter = demo\nlogpath = /tmp/auth.log\naction = dummy\nbackend = docker\n"},
+		{"filter", "[demo]\nenabled = true\nfilter = missing\nlogpath = /tmp/auth.log\naction = dummy\n"},
+		{"action", "[demo]\nenabled = true\nfilter = demo\nlogpath = /tmp/auth.log\naction = missing\n"},
+		{"regex", "[demo]\nenabled = true\nfilter = bad\nlogpath = /tmp/auth.log\naction = dummy\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, "1h")
+			writeFile(t, filepath.Join(dir, "jail.local"), tc.jail)
+			writeFile(t, filepath.Join(dir, "filter.d", "bad.conf"), "[Definition]\nfailregex = [\n")
+			g, err := config.LoadGlobal([]string{dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err := e.Build(); err == nil {
+				t.Fatal("expected build error")
+			}
+		})
+	}
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	writeFile(t, filepath.Join(dir, "jail.local"), "[demo]\nenabled = false\nfilter = missing\nlogpath = /tmp/x\naction = missing\n")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err != nil {
+		t.Fatalf("disabled invalid jail should be skipped: %v", err)
+	}
+}
+
 func TestEngineReloadRejectsBadConfig(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, dir, "1h")
@@ -602,6 +641,57 @@ func TestEngineListenAndPIDErrors(t *testing.T) {
 		t.Fatal("expected pidfile directory error")
 	}
 	e2.Stop()
+}
+
+func TestEngineBuildStoreError(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.DBFile = dir
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err == nil {
+		t.Fatal("expected database read error")
+	}
+}
+
+func TestEngineMetricsStartFailure(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	appendLines(t, filepath.Join(dir, "autoban.conf"), "metrics = bad-address")
+	e, client, _ := startEngine(t, dir)
+	defer e.Stop()
+	if e.MetricsAddr() != "" {
+		t.Fatalf("metrics unexpectedly started: %s", e.MetricsAddr())
+	}
+	if err := client.Do(api.Request{Cmd: "ping"}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEngineListenInUse(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	g, err := config.LoadGlobal([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.PIDFile = ""
+	ln, err := net.Listen("unix", g.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	e := engine.New([]string{dir}, g, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := e.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(); err == nil {
+		t.Fatal("expected socket in use error")
+	}
+	e.Stop()
 }
 
 func TestEnginePersistenceAndManualUnban(t *testing.T) {

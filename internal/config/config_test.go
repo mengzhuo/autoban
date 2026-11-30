@@ -141,6 +141,31 @@ func TestParseDurationValues(t *testing.T) {
 	if got := FormatDuration(-time.Minute); got != "-1m0s" {
 		t.Fatalf("negative format = %q", got)
 	}
+	if got := FormatDuration(0); got != "0s" {
+		t.Fatalf("zero format = %q", got)
+	}
+	if _, err := ParseDurationSeconds("bad"); err == nil {
+		t.Fatal("expected duration seconds error")
+	}
+	for _, tc := range []struct {
+		in   string
+		want int
+	}{
+		{`a="x,y"`, 1},
+		{`a\=b`, -1},
+		{`a'x=y'=z`, 6},
+		{`"a=b`, -1},
+	} {
+		if got := indexUnquoted(tc.in, '='); got != tc.want {
+			t.Fatalf("indexUnquoted(%q) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+	if got, err := unquoteValue(`"unterminated`); err != nil || got != `"unterminated` {
+		t.Fatalf("unterminated = %q, %v", got, err)
+	}
+	if got, err := unquoteValue(`'trailing\\'`); err != nil || got != `trailing\` {
+		t.Fatalf("trailing slash = %q, %v", got, err)
+	}
 }
 
 func TestINIErrorsAndSyntax(t *testing.T) {
@@ -280,6 +305,66 @@ func TestLoadGlobalFallback(t *testing.T) {
 	}
 }
 
+func TestConfigCollectionMethods(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.conf")
+	b := filepath.Join(dir, "b.conf")
+	if err := os.WriteFile(a, []byte("[x]\na = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("[y]\nb = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := New()
+	if ok, err := c.LoadOptional(a); !ok || err != nil {
+		t.Fatalf("LoadOptional = %v, %v", ok, err)
+	}
+	if !c.HasSection("x") || c.HasSection("missing") {
+		t.Fatal("HasSection mismatch")
+	}
+	if files := c.Files(); len(files) != 1 || files[0] != a {
+		t.Fatalf("files = %#v", files)
+	}
+	if keys := c.RawKeys("x"); len(keys) != 1 || keys[0] != "a" {
+		t.Fatalf("keys = %#v", keys)
+	}
+	if m, err := c.SectionMap("x", nil); err != nil || m["a"] != "1" {
+		t.Fatalf("map = %#v, %v", m, err)
+	}
+	other := New()
+	if err := other.LoadFile(b); err != nil {
+		t.Fatal(err)
+	}
+	c.Merge(other)
+	if !c.HasSection("y") || len(c.Files()) != 2 {
+		t.Fatalf("merged = %#v", c.Files())
+	}
+	if ok, err := c.LoadOptional(filepath.Join(dir, "missing")); ok || err != nil {
+		t.Fatalf("missing optional = %v, %v", ok, err)
+	}
+}
+
+func TestDefaultConfigDirs(t *testing.T) {
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config", "autoban.conf"), []byte("[Definition]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(old) }()
+	if got := DefaultConfigDirs(); len(got) != 1 || got[0] != "config" {
+		t.Fatalf("dirs = %#v", got)
+	}
+}
+
 func TestHelperFunctions(t *testing.T) {
 	if got := splitList("a b\nc\r\nd"); len(got) != 4 || got[3] != "d" {
 		t.Fatalf("splitList = %#v", got)
@@ -374,20 +459,49 @@ action = dummy[name=demo]
 	}
 }
 
+func TestLoadGlobalErrors(t *testing.T) {
+	cases := []string{
+		"socket = %(missing)s\n",
+		"socketmode = not-octal\n",
+		"dbpurgeage = bad\n",
+		"pollinterval = bad\n",
+		"pollinterval = 0\n",
+	}
+	for i, body := range cases {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "autoban.conf"), []byte("[Definition]\n"+body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadGlobal([]string{dir}); err == nil {
+			t.Fatalf("case %d should fail", i)
+		}
+	}
+}
+
 func TestResolveJailErrors(t *testing.T) {
 	cases := []string{
 		"enabled = true\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nmaxretry = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nmaxretry = bad\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nmaxlines = bad\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.factor = bad\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.multiplier = bad\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nfindtime = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nfindtime = bad\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime = bad\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nusedns = bogus\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nmaxlines = 0\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.factor = 0\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.multiplier = -1\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.maxtime = -1\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.maxtime = bad\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.rndtime = -1\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\nbantime.rndtime = bad\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\npollinterval = 0\n",
+		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = x\npollinterval = bad\n",
+		"enabled = true\nfilter = [x]\nlogpath = /tmp/x\naction = x\n",
 		"enabled = true\nfilter = x\nlogpath = /tmp/x\naction = [x]\n",
 	}
 	for i, body := range cases {
@@ -398,6 +512,48 @@ func TestResolveJailErrors(t *testing.T) {
 		if _, err := LoadJails([]string{dir}, time.Second); err == nil {
 			t.Fatalf("case %d should fail", i)
 		}
+	}
+}
+
+func TestLoadFilterAndActionLocalOverrides(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "filter.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "action.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "filter.d", "demo.conf"), []byte("[Definition]\nfailregex = ^a <HOST>$\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "filter.d", "demo.local"), []byte("[Definition]\nfailregex = ^b <HOST>$\nmaxlines = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fs, err := LoadFilter("demo", []string{dir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs.FailRegex) != 1 || fs.FailRegex[0] != `^b <HOST>$` || fs.MaxLines != 2 {
+		t.Fatalf("filter = %#v", fs)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "action.d", "demo.conf"), []byte("[Definition]\nactionban = echo base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "action.d", "demo.local"), []byte("[Definition]\nactionban = echo local\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	as, err := LoadAction(ActionRef{Name: "demo"}, []string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if as.Ban != "echo local" {
+		t.Fatalf("action = %#v", as)
+	}
+	if _, err := LoadFilter(filepath.Join(dir, "missing.conf"), nil, nil); err == nil {
+		t.Fatal("expected missing explicit filter error")
+	}
+	if _, err := LoadAction(ActionRef{Name: filepath.Join(dir, "missing.conf")}, nil); err == nil {
+		t.Fatal("expected missing explicit action error")
 	}
 }
 
@@ -438,6 +594,24 @@ func TestLoadFilterAndActionExplicitPaths(t *testing.T) {
 	}
 	if _, err := LoadFilter(filterPath, nil, nil); err == nil {
 		t.Fatal("expected failregex error")
+	}
+	if err := os.WriteFile(filterPath, []byte("[Definition]\nfailregex = ^x <HOST>$\nmaxlines = 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFilter(filterPath, nil, nil); err == nil {
+		t.Fatal("expected maxlines error")
+	}
+	if err := os.WriteFile(actionPath, []byte("[Definition]\nactionban = true\ntimeout = 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAction(ActionRef{Name: actionPath}, nil); err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if err := os.WriteFile(actionPath, []byte("[Definition]\nactionban = %(missing)s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAction(ActionRef{Name: actionPath}, nil); err == nil {
+		t.Fatal("expected interpolation error")
 	}
 }
 
@@ -490,7 +664,7 @@ usedns = bogus
 }
 
 func TestParseActionRefErrors(t *testing.T) {
-	for _, in := range []string{"x[a]", "x[a=b] trailing", "[a=b]"} {
+	for _, in := range []string{"x[a]", "x[a=b] trailing", "[a=b]", "x[a=b", "x[=b]"} {
 		if _, err := ParseActionRefs(in); err == nil {
 			t.Fatalf("%q should be invalid", in)
 		}
