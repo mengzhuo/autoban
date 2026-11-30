@@ -74,6 +74,32 @@ func TestRunNamedFilterAndConfigDir(t *testing.T) {
 	}
 }
 
+func TestRunFlags(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "auth.log")
+	if err := os.WriteFile(logPath, []byte("2024-03-04 05:06:07 bad 203.0.113.4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code := run([]string{"-usedns", "no", "-datepattern", "%Y-%m-%d %H:%M:%S", logPath, `^.*bad <HOST>$`}, nil, &out, &errOut)
+	if code != 0 || !strings.Contains(out.String(), "Matched: 1") {
+		t.Fatalf("code=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+	dir2 := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir2, "filter.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir2, "filter.d", "demo.conf"), []byte("[Definition]\nmode = normal\nfailregex = ^.*bad <HOST>$\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{"-config", dir2, "-mode", "normal", logPath, "demo"}, nil, &out, &errOut)
+	if code != 0 || !strings.Contains(out.String(), "Matched: 1") {
+		t.Fatalf("mode code=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+}
+
 func TestRunErrors(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run(nil, nil, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "Usage:") {

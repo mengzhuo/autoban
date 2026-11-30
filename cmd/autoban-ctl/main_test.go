@@ -161,6 +161,25 @@ func TestRunCLIVersionHelpAndResolveSocket(t *testing.T) {
 	}
 }
 
+func TestPrintingEmptyAndStoppedStatus(t *testing.T) {
+	var out bytes.Buffer
+	printServerStatus(&out, api.ServerStatus{Version: "0.1.0", JailCount: 0})
+	printJailStatus(&out, api.JailStatus{
+		Name:           "sshd",
+		Started:        false,
+		FilterWarnings: []string{"warn"},
+		Filter:         "sshd",
+	})
+	printBanned(&out, nil)
+	printFailures(&out, nil)
+	text := out.String()
+	for _, want := range []string{"Jail list:", "(stopped)", "Warnings: warn", "No banned IPs", "No failures"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
 func TestFormattingHelpers(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)
 	if got := formatTime(now); got != "2026-01-02 03:04:05" {

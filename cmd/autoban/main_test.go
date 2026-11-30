@@ -55,6 +55,40 @@ func TestRunConfigErrors(t *testing.T) {
 	}
 }
 
+func TestRunStartError(t *testing.T) {
+	dir := t.TempDir()
+	conf := "[Definition]\n" +
+		"socket = " + filepath.Join(dir, "autoban.sock") + "\n" +
+		"pidfile = " + filepath.Join(dir, "autoban.pid") + "\n" +
+		"dbfile = " + filepath.Join(dir, "autoban.db") + "\n" +
+		"logtarget = " + filepath.Join(dir, "autoban.log") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "autoban.conf"), []byte(conf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "filter.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "action.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "filter.d", "demo.conf"), []byte("[Definition]\nfailregex = ^bad <HOST>$\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "action.d", "fail.conf"), []byte("[Definition]\nactioncheck = exit 1\nactionban = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "jail.local"), []byte("[demo]\nenabled = true\nfilter = demo\nlogpath = "+filepath.Join(dir, "auth.log")+"\naction = fail\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "auth.log"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"-config", dir}, &out, &errOut); code != 1 {
+		t.Fatalf("code = %d, stderr = %s", code, errOut.String())
+	}
+}
+
 func TestRunValidate(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "autoban.log")
