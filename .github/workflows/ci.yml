@@ -85,7 +85,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Run tests
-        run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./internal/...
+        run: go test -race -count=1 -covermode=atomic -coverpkg=./internal/... -coverprofile=coverage.out ./internal/...
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v5
         with:
