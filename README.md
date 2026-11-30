@@ -42,6 +42,7 @@ The configuration format and `filter.d` / `action.d` semantics stay close to fai
 - **File backend**: logpath globs, rotation, truncation, partial lines and new-file detection.
 - **Persistence**: bans, failure counters and ban history are stored in an atomic JSON snapshot; state is restored on restart and active rules are re-applied.
 - **Runtime control**: a Unix socket with a JSON protocol for status, jail start/stop, manual ban/unban, live option changes, flush and reload.
+- **Prometheus metrics**: a local HTTP endpoint exposes jail, failure, ban and action counters.
 - **Zero third-party dependencies**: standard library only; Linux target.
 - **Unprivileged operation**: the sample systemd unit runs as a dedicated user with only `CAP_NET_ADMIN` as an ambient capability.
 
@@ -160,6 +161,7 @@ Minimal configuration:
 socket = /run/autoban/autoban.sock
 pidfile = /run/autoban/autoban.pid
 dbfile = /var/lib/autoban/autoban.db
+metrics = 127.0.0.1:9191
 logtarget = /var/log/autoban/autoban.log
 loglevel = INFO
 ```
@@ -196,6 +198,7 @@ autoban (daemon)
 ├── ban.Tracker          findtime window, maxretry, ban lifecycle
 ├── action               substitute <ip>/<matches>, execute shell scripts
 ├── store                JSON snapshot (bans/failures/ban history)
+├── metrics HTTP         Prometheus /metrics endpoint
 └── control socket       JSON request/response used by autoban-ctl
 
 autoban-ctl ── Unix socket ──> autoban
@@ -325,6 +328,7 @@ internal/jail/      jail runtime orchestration
 internal/engine/    configuration, socket, lifecycle, hot reload
 internal/store/     JSON persistence
 internal/api/       socket protocol and client types
+internal/metrics/   Prometheus text endpoint
 config/             demo configuration, filters and actions
 docs/               analysis and configuration reference
 contrib/            systemd unit and sysusers definition
@@ -337,6 +341,7 @@ Tests cover configuration parsing, IPv4/IPv6, date formats, ban policy, action t
 ## Documentation
 
 - [Configuration reference](docs/configuration.md)
+- [Prometheus metrics](docs/metrics.md)
 - [Packaging and installation](docs/packaging.md)
 - [Bundled filter catalog](docs/filters.md)
 - [Upstream fail2ban source review](docs/upstream-review.md)

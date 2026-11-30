@@ -139,6 +139,9 @@ func TestLoadSampleConfig(t *testing.T) {
 	if !strings.Contains(g.Socket, "autoban.sock") {
 		t.Fatalf("socket = %q", g.Socket)
 	}
+	if g.MetricsAddr != "127.0.0.1:9191" {
+		t.Fatalf("metrics = %q", g.MetricsAddr)
+	}
 	specs, err := LoadJails([]string{dir}, g.PollInterval)
 	if err != nil {
 		t.Fatal(err)

@@ -19,6 +19,7 @@ type Global struct {
 	DBFile       string
 	DBPurgeAge   time.Duration
 	PollInterval time.Duration
+	MetricsAddr  string
 	ConfigDirs   []string
 }
 
@@ -148,6 +149,7 @@ func LoadGlobal(dirs []string) (*Global, error) {
 		DBFile:       defaultDBFile,
 		DBPurgeAge:   24 * time.Hour,
 		PollInterval: time.Second,
+		MetricsAddr:  "",
 		ConfigDirs:   append([]string(nil), dirs...),
 	}
 	if !found {
@@ -178,6 +180,9 @@ func LoadGlobal(dirs []string) (*Global, error) {
 		return nil, err
 	}
 	if err := strOpt("dbfile", &g.DBFile); err != nil {
+		return nil, err
+	}
+	if err := strOpt("metrics", &g.MetricsAddr); err != nil {
 		return nil, err
 	}
 	if v, ok, err := resolveOptional(c, sec, "socketmode", nil); err != nil {
@@ -215,6 +220,7 @@ func LoadGlobal(dirs []string) (*Global, error) {
 	g.Socket = strings.TrimSpace(g.Socket)
 	g.PIDFile = strings.TrimSpace(g.PIDFile)
 	g.DBFile = strings.TrimSpace(g.DBFile)
+	g.MetricsAddr = strings.TrimSpace(g.MetricsAddr)
 	return g, nil
 }
 

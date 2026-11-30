@@ -3,6 +3,7 @@ package engine_test
 import (
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,6 +279,40 @@ func TestEngineBanTimeMultiplierOption(t *testing.T) {
 	}
 	if st.BanTimeMultiplier != 10 {
 		t.Fatalf("status multiplier = %d, want 10", st.BanTimeMultiplier)
+	}
+}
+
+func TestEngineMetricsEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	appendLines(t, filepath.Join(dir, "autoban.conf"), "metrics = 127.0.0.1:0")
+	e, _, _ := startEngine(t, dir)
+	defer e.Stop()
+
+	addr := e.MetricsAddr()
+	if addr == "" {
+		t.Fatal("metrics server was not started")
+	}
+	resp, err := http.Get("http://" + addr + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	for _, want := range []string{
+		"autoban_up 1",
+		`autoban_jail_started{jail="demo"} 1`,
+		`autoban_jail_files{jail="demo"} 1`,
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("missing %q in metrics:\n%s", want, body)
+		}
 	}
 }
 

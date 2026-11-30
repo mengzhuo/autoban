@@ -26,6 +26,7 @@ import (
 	"github.com/mengzhuo/autoban/internal/config"
 	"github.com/mengzhuo/autoban/internal/filter"
 	"github.com/mengzhuo/autoban/internal/jail"
+	"github.com/mengzhuo/autoban/internal/metrics"
 	"github.com/mengzhuo/autoban/internal/store"
 )
 
@@ -47,6 +48,7 @@ type Engine struct {
 
 	opMu        sync.Mutex
 	listener    net.Listener
+	metricsSrv  *metrics.Server
 	socketPath  string
 	socketOwned bool
 	pidPath     string
@@ -275,6 +277,15 @@ func (e *Engine) Start() error {
 		started = append(started, j)
 		e.log.Info("jail started", "jail", name, "filter", spec.Filter, "files", spec.LogPaths)
 	}
+	if addr := strings.TrimSpace(e.global.MetricsAddr); addr != "" {
+		ms, err := metrics.Start(addr, e.metricsSnapshot, e.log)
+		if err != nil {
+			e.log.Error("metrics server failed", "addr", addr, "error", err)
+		} else {
+			e.metricsSrv = ms
+			e.log.Info("metrics listening", "addr", ms.Addr())
+		}
+	}
 	e.save()
 	e.startSaveLoop()
 	e.log.Info("autoban started", "version", Version, "socket", e.global.Socket, "jails", len(started))
@@ -403,6 +414,10 @@ func (e *Engine) Stop() {
 		e.shuttingDown.Store(true)
 		e.log.Info("stopping")
 		e.stopSaveLoop()
+		if e.metricsSrv != nil {
+			_ = e.metricsSrv.Close()
+			e.metricsSrv = nil
+		}
 		e.closeListener()
 		e.connMu.Lock()
 		for c := range e.conns {
@@ -440,6 +455,17 @@ func (e *Engine) Stop() {
 
 // Wait blocks until Stop has completed.
 func (e *Engine) Wait() { <-e.stopped }
+
+// MetricsAddr returns the actual metrics listen address, or an empty string
+// when metrics are disabled.
+func (e *Engine) MetricsAddr() string {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+	if e.metricsSrv == nil {
+		return ""
+	}
+	return e.metricsSrv.Addr()
+}
 
 func (e *Engine) acquirePID() error {
 	path := e.global.PIDFile
@@ -767,6 +793,56 @@ func (e *Engine) serverStatus() api.ServerStatus {
 		Socket:     e.global.Socket,
 		ConfigDirs: append([]string(nil), e.dirs...),
 	}
+}
+
+func (e *Engine) metricsSnapshot() metrics.Snapshot {
+	e.mu.RLock()
+	jails := make([]*jail.Jail, 0, len(e.jails))
+	for _, j := range e.jails {
+		jails = append(jails, j)
+	}
+	specs := make(map[string]config.JailSpec, len(e.specs))
+	for name, spec := range e.specs {
+		specs[name] = spec
+	}
+	e.mu.RUnlock()
+	sort.Slice(jails, func(i, j int) bool { return jails[i].Name() < jails[j].Name() })
+
+	snap := metrics.Snapshot{
+		Version: Version,
+		Uptime:  time.Since(e.startedAt),
+		Jails:   make([]metrics.Jail, 0, len(jails)),
+	}
+	for _, j := range jails {
+		spec, ok := specs[j.Name()]
+		if !ok || !spec.Enabled {
+			continue
+		}
+		st := j.Status()
+		matched, ignored := j.Filter().Stats()
+		snap.Jails = append(snap.Jails, metrics.Jail{
+			Name:              st.Name,
+			Started:           st.Started,
+			CurrentlyFailed:   st.CurrentlyFailed,
+			TotalFailed:       st.TotalFailed,
+			CurrentlyBanned:   st.CurrentlyBanned,
+			TotalBanned:       st.TotalBanned,
+			TotalUnbanned:     st.TotalUnbanned,
+			FilterMatched:     matched,
+			FilterIgnored:     ignored,
+			ActionBans:        j.ActionBans(),
+			ActionUnbans:      j.ActionUnbans(),
+			Files:             len(st.Files),
+			MaxRetry:          st.MaxRetry,
+			FindTime:          time.Duration(st.FindTime) * time.Second,
+			BanTime:           time.Duration(st.BanTime) * time.Second,
+			BanTimeIncrement:  st.BanTimeIncrement,
+			BanTimeFactor:     st.BanTimeFactor,
+			BanTimeMultiplier: time.Duration(st.BanTimeMultiplier) * time.Second,
+			BanTimeMax:        time.Duration(st.BanTimeMax) * time.Second,
+		})
+	}
+	return snap
 }
 
 func (e *Engine) save() {

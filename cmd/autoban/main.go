@@ -19,6 +19,7 @@ func main() {
 		socket     = flag.String("socket", "", "override control socket path")
 		pidfile    = flag.String("pidfile", "", "override pidfile path")
 		dbfile     = flag.String("dbfile", "", "override database path (empty disables persistence)")
+		metrics    = flag.String("metrics", "", "override metrics listen address (empty uses configuration)")
 		logtarget  = flag.String("logtarget", "", "override log target: STDOUT, STDERR, SYSLOG or a file path")
 		loglevel   = flag.String("loglevel", "", "override log level: DEBUG, INFO, WARN, ERROR")
 		validate   = flag.Bool("test", false, "validate configuration and exit")
@@ -50,6 +51,9 @@ func main() {
 	}
 	if *dbfile != "" {
 		global.DBFile = *dbfile
+	}
+	if *metrics != "" {
+		global.MetricsAddr = *metrics
 	}
 	if *logtarget != "" {
 		global.LogTarget = *logtarget

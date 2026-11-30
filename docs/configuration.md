@@ -63,6 +63,7 @@ after = paths-local.conf
 | `pidfile` | `/run/autoban/autoban.pid` | pidfile；加 flock 防止重复启动 |
 | `dbfile` | `/var/lib/autoban/autoban.db` | JSON 快照；空字符串关闭持久化 |
 | `dbpurgeage` | `1d` | 封禁历史保留时间，用于 `bantime.increment` |
+| `metrics` | 空（禁用） | Prometheus metrics 监听地址，例如 `127.0.0.1:9191` |
 | `pollinterval` | `1s` | 文件后端默认轮询间隔 |
 
 示例：
@@ -76,6 +77,7 @@ socketmode = 0660
 pidfile = /run/autoban/autoban.pid
 dbfile = /var/lib/autoban/autoban.db
 dbpurgeage = 1d
+metrics = 127.0.0.1:9191
 pollinterval = 1s
 ```
 

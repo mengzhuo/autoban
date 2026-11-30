@@ -42,6 +42,7 @@ autoban 持续读取 SSH、nginx、Apache 等日志，用 `failregex` 识别失�
 - **文件后端**：logpath glob、轮转、截断、半行、新文件检测。
 - **状态持久化**：封禁、失败计数、封禁历史写入 JSON 快照；重启恢复，并重新应用未过期规则。
 - **运行时控制**：Unix socket + JSON 协议，支持状态查询、启停 jail、手动封禁/解封、修改参数、热重载。
+- **Prometheus metrics**：本地 HTTP 端点暴露 jail、失败、封禁和动作计数。
 - **零第三方依赖**：使用 Go 标准库；目标平台 Linux。
 - **非 root 运行**：示例 systemd unit 使用专用用户，仅授予 `CAP_NET_ADMIN` ambient capability。
 
@@ -160,6 +161,7 @@ autoban-ctl -config /etc/autoban status
 socket = /run/autoban/autoban.sock
 pidfile = /run/autoban/autoban.pid
 dbfile = /var/lib/autoban/autoban.db
+metrics = 127.0.0.1:9191
 logtarget = /var/log/autoban/autoban.log
 loglevel = INFO
 ```
@@ -196,6 +198,7 @@ autoban (daemon)
 ├── ban.Tracker          findtime 窗口、maxretry、ban 生命周期
 ├── action               <ip>/<matches> 等占位符替换，执行 shell
 ├── store                JSON 快照（bans/failures/ban history）
+├── metrics HTTP         Prometheus /metrics 端点
 └── control socket       JSON 请求/响应，供 autoban-ctl 使用
 
 autoban-ctl ── Unix socket ──> autoban
@@ -325,6 +328,7 @@ internal/jail/      jail 运行时编排
 internal/engine/    配置、socket、生命周期、热重载
 internal/store/     JSON 持久化
 internal/api/       socket 协议与客户端类型
+internal/metrics/   Prometheus 文本端点
 config/             演示配置与动作/过滤器示例
 docs/               功能分析与配置参考
 contrib/            systemd unit 与 sysusers 定义
@@ -337,6 +341,7 @@ scripts/demo.sh     端到端演示
 ## 文档
 
 - [配置参考](docs/configuration.md)
+- [Prometheus metrics](docs/metrics.md)
 - [打包与安装](docs/packaging.md)
 - [内置过滤器目录](docs/filters.md)
 - [fail2ban 上游源码核对记录](docs/upstream-review.md)
