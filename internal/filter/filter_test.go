@@ -305,8 +305,20 @@ func TestDateParserEdgeTimes(t *testing.T) {
 	if !ok || got.IsZero() {
 		t.Fatalf("zone = %v, %v", got, ok)
 	}
-	for _, in := range []string{"1709528767.123456789", "1709528767.123456789012", "1.7e9", "not"} {
-		_, _ = parseEpochText(in)
+	for _, tc := range []struct {
+		in   string
+		want time.Time
+	}{
+		{"1709528767.123456789", time.Unix(1709528767, 123456789)},
+		{"1.7e9", time.Unix(1700000000, 0)},
+	} {
+		got, ok := parseEpochText(tc.in)
+		if !ok || !got.Equal(tc.want) {
+			t.Fatalf("epoch %q = %v, %v; want %v", tc.in, got, ok, tc.want)
+		}
+	}
+	if _, ok := parseEpochText("not"); ok {
+		t.Fatal("invalid epoch parsed")
 	}
 }
 

@@ -396,19 +396,19 @@ func TestEngineRuntimeOptionsAndErrors(t *testing.T) {
 	defer e.Stop()
 
 	for _, tc := range []struct {
-		key, value string
+		key, value, want string
 	}{
-		{"maxretry", "7"},
-		{"findtime", "2m"},
-		{"bantime", "3m"},
-		{"usedns", "no"},
-		{"maxlines", "4"},
-		{"ignorecommand", "exit 1"},
-		{"bantime.increment", "true"},
-		{"bantime.factor", "3"},
-		{"bantime.maxtime", "2h"},
-		{"bantime.rndtime", "5s"},
-		{"bantime.multiplier", "20s"},
+		{"maxretry", "7", "7"},
+		{"findtime", "2m", "120"},
+		{"bantime", "3m", "180"},
+		{"usedns", "no", "no"},
+		{"maxlines", "4", "4"},
+		{"ignorecommand", "exit 1", "exit 1"},
+		{"bantime.increment", "true", "true"},
+		{"bantime.factor", "3", "3"},
+		{"bantime.maxtime", "2h", "7200"},
+		{"bantime.rndtime", "5s", "5"},
+		{"bantime.multiplier", "20s", "20"},
 	} {
 		if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo", Args: []string{tc.key, tc.value}}, nil); err != nil {
 			t.Fatalf("set %s: %v", tc.key, err)
@@ -417,8 +417,8 @@ func TestEngineRuntimeOptionsAndErrors(t *testing.T) {
 		if err := client.Do(api.Request{Cmd: "jail.get", Jail: "demo", Args: []string{tc.key}}, &v); err != nil {
 			t.Fatalf("get %s: %v", tc.key, err)
 		}
-		if v.Value == "" {
-			t.Fatalf("empty value for %s", tc.key)
+		if v.Value != tc.want {
+			t.Fatalf("%s = %q, want %q", tc.key, v.Value, tc.want)
 		}
 	}
 	if err := client.Do(api.Request{Cmd: "jail.set", Jail: "demo", Args: []string{"maxretry", "0"}}, nil); err == nil {
@@ -611,7 +611,10 @@ func TestEngineStaleSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = ln.Close()
-	e, _, _ := startEngine(t, dir)
+	e, client, _ := startEngine(t, dir)
+	if err := client.Do(api.Request{Cmd: "ping"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	e.Stop()
 }
 
@@ -905,6 +908,10 @@ func TestEngineBadControlConnection(t *testing.T) {
 	_, _ = conn.Write([]byte("not json\n"))
 	_ = conn.Close()
 	time.Sleep(50 * time.Millisecond)
+	var pong api.Pong
+	if err := api.NewClient(g.Socket).Do(api.Request{Cmd: "ping"}, &pong); err != nil || !pong.Pong {
+		t.Fatalf("engine not responsive after bad connection: %#v, %v", pong, err)
+	}
 }
 
 func TestEnginePIDFileErrors(t *testing.T) {

@@ -1,6 +1,9 @@
 package engine
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/mengzhuo/autoban/internal/config"
@@ -21,7 +24,6 @@ func TestNewDefaults(t *testing.T) {
 	if e == nil || e.log == nil {
 		t.Fatal("New did not install a default logger")
 	}
-	e.save()
 }
 
 func TestSaveStoreError(t *testing.T) {
@@ -29,7 +31,12 @@ func TestSaveStoreError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := New(nil, &config.Global{}, nil)
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	e := New(nil, &config.Global{}, logger)
 	e.store = st
 	e.save()
+	if !strings.Contains(buf.String(), "save database") {
+		t.Fatalf("save error was not logged: %q", buf.String())
+	}
 }

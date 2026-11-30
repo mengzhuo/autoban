@@ -133,9 +133,6 @@ func TestFileBackendEdgeCases(t *testing.T) {
 		t.Fatalf("directory scan: %v", err)
 	}
 	b.Stop()
-	b.report(nil)
-	missing := NewFileBackend([]string{filepath.Join(dir, "missing")}, time.Second, nil, nil, nil)
-	missing.report(nil)
 }
 
 func TestFileBackendFollowRotateTruncate(t *testing.T) {
