@@ -2,6 +2,12 @@
 
 All notable changes to autoban are documented in this file.
 
+## Unreleased
+
+### Added
+
+- Native systemd support: `READY=1` and `STOPPING=1` notifications plus `WATCHDOG=1` keepalives. The unit files now use `Type=notify` with `WatchdogSec=30s`, so systemd restarts the daemon if it hangs.
+
 ## v0.2.0 - 2026-11-30
 
 ### Changed

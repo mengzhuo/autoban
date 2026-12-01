@@ -457,6 +457,30 @@ func (e *Engine) Stop() {
 // Wait blocks until Stop has completed.
 func (e *Engine) Wait() { <-e.stopped }
 
+// Healthy reports whether the engine is running and every enabled jail is
+// active. The systemd watchdog only sends keepalives while this returns true.
+func (e *Engine) Healthy() bool {
+	if e.shuttingDown.Load() {
+		return false
+	}
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+	if e.listener == nil {
+		return false
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for name, spec := range e.specs {
+		if !spec.Enabled {
+			continue
+		}
+		if j := e.jails[name]; j == nil || !j.Started() {
+			return false
+		}
+	}
+	return true
+}
+
 // MetricsAddr returns the actual metrics listen address, or an empty string
 // when metrics are disabled.
 func (e *Engine) MetricsAddr() string {

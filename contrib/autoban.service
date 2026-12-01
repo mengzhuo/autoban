@@ -5,7 +5,11 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+# autoban sends READY=1 once all jails and the control socket are up, then
+# WATCHDOG=1 keepalives. If the daemon hangs, systemd restarts it.
+WatchdogSec=30s
 
 # Run as an unprivileged, dedicated service user. Create it with
 # contrib/autoban.sysusers or `useradd --system --user-group autoban`.

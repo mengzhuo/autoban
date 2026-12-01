@@ -47,6 +47,7 @@ The configuration format and `filter.d` / `action.d` semantics stay close to fai
 - **Prometheus metrics**: a local HTTP endpoint exposes jail, failure, ban and action counters.
 - **Zero third-party dependencies**: standard library only; Linux target.
 - **Unprivileged operation**: the sample systemd unit runs as a dedicated user with only `CAP_NET_ADMIN` as an ambient capability.
+- **systemd integration**: `Type=notify` readiness, `STOPPING=1` shutdown notification and `WatchdogSec=` keepalives; systemd restarts the daemon if it hangs.
 
 ## Quick Start
 
@@ -248,6 +249,7 @@ Deployment notes:
 5. Start with `banaction = dummy` to validate logs and regexes, then switch to `iptables-multiport`, `nftables` or `ufw`.
 6. The sample iptables action only handles IPv4; use an `ip6tables` variant for IPv6.
 7. Prefer rename+create for log rotation; copytruncate has an edge case when the new content is longer than the old offset.
+8. The unit uses `Type=notify` with `WatchdogSec=30s`. autoban sends `READY=1` after startup, `WATCHDOG=1` keepalives at half that interval, and `STOPPING=1` on shutdown. No external health-check timer is needed; `/healthz` remains available for separate monitoring.
 
 ### Packages
 

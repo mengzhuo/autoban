@@ -5,7 +5,10 @@ After=network-online.target nftables.service
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+# autoban sends READY=1 after startup and WATCHDOG=1 keepalives.
+WatchdogSec=30s
 User=autoban
 Group=autoban
 SupplementaryGroups=adm

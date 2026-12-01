@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/mengzhuo/autoban/internal/config"
 	"github.com/mengzhuo/autoban/internal/engine"
 	"github.com/mengzhuo/autoban/internal/logging"
+	"github.com/mengzhuo/autoban/internal/systemd"
 )
 
 func main() {
@@ -97,6 +99,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigCh)
+
+	// Tell systemd that the control socket, jails and metrics listener are up.
+	if err := systemd.Notify("READY=1"); err != nil {
+		logger.Warn("systemd readiness notification failed", "error", err)
+	}
+	watchdogCtx, stopWatchdog := context.WithCancel(context.Background())
+	defer stopWatchdog()
+	if interval := systemd.WatchdogInterval(); interval > 0 {
+		send := func(state string) error {
+			if !e.Healthy() {
+				logger.Warn("systemd watchdog skipped: engine is unhealthy")
+				return errors.New("engine is unhealthy")
+			}
+			return systemd.Notify(state)
+		}
+		go systemd.RunWatchdog(watchdogCtx, interval, send)
+		logger.Info("systemd watchdog enabled", "interval", interval)
+	}
+
 	done := make(chan struct{})
 	go func() {
 		e.Wait()
@@ -114,11 +135,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 				}
 			default:
 				logger.Info("signal received, shutting down", "signal", sig.String())
+				stopWatchdog()
+				if err := systemd.Notify("STOPPING=1"); err != nil {
+					logger.Warn("systemd stopping notification failed", "error", err)
+				}
 				e.Stop()
 				<-done
 				return 0
 			}
 		case <-done:
+			stopWatchdog()
 			return 0
 		}
 	}

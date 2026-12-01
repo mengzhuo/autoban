@@ -458,6 +458,28 @@ func TestEngineMetricsDisabledAndStopIdempotent(t *testing.T) {
 	e.Stop()
 }
 
+func TestEngineHealthy(t *testing.T) {
+	unbuilt := engine.New(nil, &config.Global{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if unbuilt.Healthy() {
+		t.Fatal("unbuilt engine reported healthy")
+	}
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "1h")
+	e, client, _ := startEngine(t, dir)
+	defer e.Stop()
+	if !e.Healthy() {
+		t.Fatal("engine reported unhealthy after Start")
+	}
+	var out api.Message
+	if err := client.Do(api.Request{Cmd: "jail.stop", Jail: "demo"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if e.Healthy() {
+		t.Fatal("engine reported healthy after its only jail stopped")
+	}
+}
+
 func TestEngineStartRequiresBuild(t *testing.T) {
 	e := engine.New(nil, &config.Global{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := e.Start(); err == nil {

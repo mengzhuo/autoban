@@ -47,6 +47,7 @@ autoban 持续读取 SSH、nginx、Apache 等日志，用 `failregex` 识别失�
 - **Prometheus metrics**：本地 HTTP 端点暴露 jail、失败、封禁和动作计数。
 - **零第三方依赖**：使用 Go 标准库；目标平台 Linux。
 - **非 root 运行**：示例 systemd unit 使用专用用户，仅授予 `CAP_NET_ADMIN` ambient capability。
+- **systemd 集成**：`Type=notify` 就绪通知、`STOPPING=1` 停止通知和 `WatchdogSec=` 看门狗心跳；守护进程卡死时由 systemd 自动重启。
 
 ## 快速开始
 
@@ -248,6 +249,7 @@ sudo usermod -aG autoban "$USER"
 5. 先将 `banaction` 设为 `dummy` 验证日志和正则，再切换到 `iptables-multiport`、`nftables` 或 `ufw`。
 6. 示例 iptables 动作只处理 IPv4；IPv6 需要 `ip6tables` 变体。
 7. 日志轮转推荐 rename+create；copytruncate 在新内容长度大于旧偏移时存在边界情况。
+8. unit 使用 `Type=notify` 和 `WatchdogSec=30s`。autoban 启动完成后发送 `READY=1`，按一半间隔发送 `WATCHDOG=1` 心跳，停止时发送 `STOPPING=1`。不需要额外的探活 timer；`/healthz` 仍可用于独立监控。
 
 ### 安装包
 
