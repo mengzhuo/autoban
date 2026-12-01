@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${VERSION:-$(sed -n 's/.*const Version = "\([^"]*\)".*/\1/p' "$ROOT/version.go" 2>/dev/null || true)}"
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-0.3.0}"
 ARCH="${ARCH:-$(dpkg --print-architecture)}"
 STAGE="$ROOT/dist/deb/autoban_${VERSION}_${ARCH}"
 OUT="$ROOT/dist/autoban_${VERSION}_${ARCH}.deb"

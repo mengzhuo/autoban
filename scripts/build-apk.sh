@@ -10,7 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${VERSION:-$(sed -n 's/.*const Version = "\([^"]*\)".*/\1/p' "$ROOT/version.go" 2>/dev/null || true)}"
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-0.3.0}"
 PKGREL="${PKGREL:-0}"
 OUTDIR="${OUTDIR:-$ROOT/dist}"
 BUILDER_IMAGE="${BUILDER_IMAGE:-golang:1.26-alpine}"

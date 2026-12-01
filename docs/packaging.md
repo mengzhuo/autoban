@@ -28,7 +28,7 @@ dist/apk-keys/*.rsa.pub
 `VERSION` 默认从 `version.go` 的 `Version` 常量读取，也可以覆盖：
 
 ```bash
-make VERSION=0.2.0 packages
+make VERSION=0.3.0 packages
 ```
 
 ## 2. Debian/Ubuntu
@@ -51,13 +51,13 @@ Conflicts: fail2ban
 ### 2.2 安装与启动
 
 ```bash
-sudo apt install ./dist/autoban_0.2.0_amd64.deb
+sudo apt install ./dist/autoban_0.3.0_amd64.deb
 ```
 
 或：
 
 ```bash
-sudo dpkg -i dist/autoban_0.2.0_amd64.deb
+sudo dpkg -i dist/autoban_0.3.0_amd64.deb
 sudo apt -f install
 ```
 
@@ -166,13 +166,13 @@ make apk
 
 ```bash
 sudo cp dist/apk-keys/*.rsa.pub /etc/apk/keys/
-sudo apk add ./dist/autoban-0.2.0-r0.apk
+sudo apk add ./dist/autoban-0.3.0-r0.apk
 ```
 
 如果没有安装对应公钥，可以使用：
 
 ```bash
-sudo apk add --allow-untrusted ./dist/autoban-0.2.0-r0.apk
+sudo apk add --allow-untrusted ./dist/autoban-0.3.0-r0.apk
 ```
 
 `--allow-untrusted` 只跳过签名校验，不会跳过依赖或冲突检查。测试环境如果需要绕过已损坏的仓库索引，可以额外加 `--force-broken-world`，但生产环境不建议这样做。
@@ -219,7 +219,7 @@ Alpine 包当前通过 OpenRC 以 root 启动，因为 nftables 需要特权，�
 
 - 包架构必须与目标机一致，例如 x86_64 包不能安装到 aarch64；
 - 旧版 `scripts/build-apk.sh` 手工生成的 tar 包缺少 apk-tools 3 需要的元数据，已被 abuild 构建流程替换；
-- 如果 `apk add` 报 `v2 package format error`，请确认使用的是 `make apk` 新生成的包，而不是旧的 `dist/autoban-0.2.0-r0.apk` 手工包。
+- 如果 `apk add` 报 `v2 package format error`，请确认使用的是 `make apk` 新生成的包，而不是旧的 `dist/autoban-0.3.0-r0.apk` 手工包。
 
 ## 4. 卸载
 

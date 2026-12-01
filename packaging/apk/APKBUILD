@@ -2,7 +2,7 @@
 # Build with scripts/build-apk.sh; it creates the source tarball, injects the
 # checksum and runs abuild inside an Alpine container.
 pkgname=autoban
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=0
 pkgdesc="Go implementation of fail2ban with nftables"
 url="https://github.com/mengzhuo/autoban"
