@@ -2,6 +2,14 @@
 
 All notable changes to autoban are documented in this file.
 
+## Unreleased
+
+### Performance
+
+- Strip redundant leading `^.*` and trailing `.*$` from failregex and ignoreregex at compile time, allowing Go's regexp literal-prefix acceleration to reject non-matching lines.
+- Add necessary-condition prefilters to the Caddy and WordPress JSON filters so ordinary access-log traffic is rejected before the full regex runs.
+- Add bundled-filter benchmarks plus opt-in real-log benchmarks (`AUTOBAN_BENCH_CADDY_LOG`, `AUTOBAN_BENCH_AUTH_LOG`).
+
 ## v0.3.0 - 2026-12-01
 
 ### Added

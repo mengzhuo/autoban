@@ -6,6 +6,27 @@ import (
 	"time"
 )
 
+func TestTrimOuterDotStar(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{`^.*Failed <HOST>.*$`, `Failed <HOST>`},
+		{`^.*Failed <HOST>`, `Failed <HOST>`},
+		{`Failed <HOST>.*$`, `Failed <HOST>`},
+		{`^.*?Failed <HOST>`, `^.*?Failed <HOST>`},
+		{`^.*`, ``},
+		{`.*$`, ``},
+		{`^.*$`, `$`},
+		{`plain`, `plain`},
+		{`foo.*bar`, `foo.*bar`},
+	} {
+		if got := trimOuterDotStar(tc.in); got != tc.want {
+			t.Fatalf("trimOuterDotStar(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestSSHDIPv4AndIPv6(t *testing.T) {
 	f, err := Compile(Options{
 		Name: "sshd",

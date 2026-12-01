@@ -34,15 +34,21 @@ type Match struct {
 // several backend goroutines.
 type Filter struct {
 	name        string
-	fail        []*regexp.Regexp
+	fail        []failRegex
 	ignore      []*regexp.Regexp
 	pre         *regexp.Regexp
+	preContent  int
 	date        *dateParser
 	maxLines    int
 	usedNS      string
 	warnings    []string
 	totalMatch  atomic.Int64
 	totalIgnore atomic.Int64
+}
+
+type failRegex struct {
+	re   *regexp.Regexp
+	host int
 }
 
 // Compile builds a filter from configuration.
@@ -69,6 +75,7 @@ func Compile(opts Options) (*Filter, error) {
 			return nil, fmt.Errorf("prefregex %q: %w", opts.PreRegex, err)
 		}
 		f.pre = re
+		f.preContent = re.SubexpIndex("content")
 	}
 
 	for _, raw := range opts.FailRegex {
@@ -76,6 +83,7 @@ func Compile(opts Options) (*Filter, error) {
 		if raw == "" {
 			continue
 		}
+		raw = trimOuterDotStar(raw)
 		expanded, _, err := expandRegex(raw, f.usedNS, false)
 		if err != nil {
 			return nil, fmt.Errorf("failregex %q: %w", raw, err)
@@ -84,10 +92,11 @@ func Compile(opts Options) (*Filter, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failregex %q: %w", raw, err)
 		}
-		if re.SubexpIndex("host") < 0 {
+		hostIdx := re.SubexpIndex("host")
+		if hostIdx < 0 {
 			return nil, fmt.Errorf("failregex %q contains no <HOST>/<ADDR> token", raw)
 		}
-		f.fail = append(f.fail, re)
+		f.fail = append(f.fail, failRegex{re: re, host: hostIdx})
 	}
 	if len(f.fail) == 0 {
 		return nil, fmt.Errorf("filter %q has no failregex", opts.Name)
@@ -98,6 +107,7 @@ func Compile(opts Options) (*Filter, error) {
 		if raw == "" {
 			continue
 		}
+		raw = trimOuterDotStar(raw)
 		expanded, _, err := expandRegex(raw, f.usedNS, false)
 		if err != nil {
 			return nil, fmt.Errorf("ignoreregex %q: %w", raw, err)
@@ -148,12 +158,19 @@ func (f *Filter) Stats() (matched, ignored int64) {
 func (f *Filter) Match(line string, now time.Time) (Match, bool) {
 	candidate := line
 	if f.pre != nil {
-		sub := f.pre.FindStringSubmatch(line)
-		if sub == nil {
-			return Match{}, false
-		}
-		if idx := f.pre.SubexpIndex("content"); idx >= 0 && sub[idx] != "" {
-			candidate = sub[idx]
+		if f.preContent < 0 {
+			// Boolean-only prefilters do not allocate submatch slices.
+			if !f.pre.MatchString(line) {
+				return Match{}, false
+			}
+		} else {
+			sub := f.pre.FindStringSubmatch(line)
+			if sub == nil {
+				return Match{}, false
+			}
+			if sub[f.preContent] != "" {
+				candidate = sub[f.preContent]
+			}
 		}
 	}
 	for _, re := range f.ignore {
@@ -162,13 +179,13 @@ func (f *Filter) Match(line string, now time.Time) (Match, bool) {
 			return Match{}, false
 		}
 	}
-	for i, re := range f.fail {
-		loc := re.FindStringSubmatchIndex(candidate)
+	for i, fp := range f.fail {
+		loc := fp.re.FindStringSubmatchIndex(candidate)
 		if loc == nil {
 			continue
 		}
-		hi := re.SubexpIndex("host")
-		if hi < 0 || 2*hi+1 >= len(loc) || loc[2*hi] < 0 {
+		hi := fp.host
+		if 2*hi+1 >= len(loc) || loc[2*hi] < 0 {
 			continue
 		}
 		host := strings.TrimSpace(candidate[loc[2*hi]:loc[2*hi+1]])
@@ -206,6 +223,22 @@ func hostPattern(usedns string) string {
 
 func subnetPattern() string {
 	return `(?:` + ipOnlyPattern() + `(?:/\d{1,3})?)`
+}
+
+// trimOuterDotStar removes a redundant leading ^.* or trailing .*$ from a
+// line-oriented failregex/ignoreregex. Fail2ban filters commonly use those
+// wrappers even though matching is unanchored; removing them lets the regexp
+// engine use the remaining literal prefix to skip non-matching lines. Log
+// filters expect one event per line, so the first <HOST> capture is unchanged.
+func trimOuterDotStar(pattern string) string {
+	if strings.HasPrefix(pattern, "^.*") {
+		rest := pattern[len("^.*"):]
+		// Leave lazy or otherwise quantified prefixes such as ^.*?foo alone.
+		if rest == "" || (rest[0] != '?' && rest[0] != '+' && rest[0] != '*') {
+			pattern = rest
+		}
+	}
+	return strings.TrimSuffix(pattern, ".*$")
 }
 
 func isTagName(s string) bool {
