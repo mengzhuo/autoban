@@ -191,6 +191,8 @@ action = iptables-multiport[name=%(__name__)s, port="ssh", protocol=tcp, chain=I
 
 ## 架构
 
+组件图、单个 jail 的数据路径和运行时生命周期见 [docs/architecture.md](docs/architecture.md)。
+
 ```text
 autoban (daemon)
 ├── config loader        autoban.conf / jail.conf(.local)
@@ -345,6 +347,7 @@ scripts/demo.sh     端到端演示
 
 ## 文档
 
+- [架构图](docs/architecture.md)
 - [配置参考](docs/configuration.md)
 - [Prometheus metrics](docs/metrics.md)
 - [打包与安装](docs/packaging.md)

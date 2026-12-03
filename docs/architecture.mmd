@@ -1,0 +1,42 @@
+flowchart LR
+    subgraph CLIENTS["Clients and external systems"]
+        direction TB
+        ctl["autoban-ctl<br/>control CLI"]
+        regex["autoban-regex<br/>offline filter tester"]
+        prom["Prometheus"]
+        systemd["systemd"]
+    end
+
+    subgraph DAEMON["autoban daemon"]
+        direction TB
+        api["Control API<br/>Unix socket + JSON"]
+        eng["Engine<br/>build / start / reload / stop"]
+        jails["Jails<br/>one per filter"]
+        store["Store<br/>atomic JSON snapshot"]
+        met["Metrics HTTP<br/>/metrics, /healthz"]
+        sd["systemd notify<br/>READY, WATCHDOG, STOPPING"]
+    end
+
+    subgraph HOST["Host resources"]
+        direction TB
+        cfg[("Configuration<br/>/etc/autoban")]
+        logs[("Log files<br/>auth.log, Caddy, nginx, ...")]
+        fw[("Firewall<br/>nftables / iptables / ufw")]
+        db[("State DB<br/>/var/lib/autoban/autoban.db")]
+    end
+
+    ctl -- "JSON request" --> api
+    api -- "status / control" --> eng
+    cfg -. "compile once" .-> eng
+    eng --> jails
+    logs -- "poll" --> jails
+    jails -- "ban / unban" --> fw
+    jails -. "state change" .-> eng
+    eng --> store
+    store -- "snapshot" --> db
+    eng --> met
+    prom -- "scrape" --> met
+    eng --> sd
+    sd -- "READY / WATCHDOG / STOPPING" --> systemd
+    systemd -- "start / stop / SIGHUP" --> eng
+    regex -. "same filter code" .-> jails

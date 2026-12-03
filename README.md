@@ -191,6 +191,8 @@ For the full global/jail option reference, filter placeholders and action tags, 
 
 ## Architecture
 
+See [docs/architecture.md](docs/architecture.md) for the component diagram, the per-jail data path and the runtime lifecycle.
+
 ```text
 autoban (daemon)
 ├── config loader        autoban.conf / jail.conf(.local)
@@ -345,6 +347,7 @@ Tests cover configuration parsing, IPv4/IPv6, date formats, ban policy, action t
 
 ## Documentation
 
+- [Architecture diagrams](docs/architecture.md)
 - [Configuration reference](docs/configuration.md)
 - [Prometheus metrics](docs/metrics.md)
 - [Packaging and installation](docs/packaging.md)

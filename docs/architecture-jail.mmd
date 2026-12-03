@@ -1,0 +1,15 @@
+flowchart TB
+    cfg[("filter.d / action.d")] -. "compile" .-> filt
+    cfg -. "compile" .-> act
+    logs[("Log files")] --> be["File backend<br/>poll, rotation, truncation"]
+    be -- "complete line" --> filt["Filter<br/>prefilter -> ignore -> failregex<br/>extract host + timestamp"]
+    filt -- "match" --> resolve["Resolve host<br/>usedns / DNS cache"]
+    resolve --> ign{"ignoreip /<br/>ignorecommand?"}
+    ign -- "no" --> tracker["Ban tracker<br/>findtime / maxretry / bantime"]
+    ign -- "yes" --> drop["drop"]
+    tracker -- "maxretry reached" --> act["Action runner<br/>actioncheck / actionstart<br/>actionban / actionunban"]
+    act -- "nft / iptables / ufw" --> fw[("Firewall")]
+    tracker -. "expiry -> unban" .-> act
+    tracker -. "state change" .-> eng["Engine"]
+    eng --> store["Store<br/>atomic JSON snapshot"]
+    store --> db[("State DB")]
