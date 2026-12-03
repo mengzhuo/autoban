@@ -1,0 +1,102 @@
+digraph autoban {
+    graph [
+        rankdir=LR,
+        newrank=true,
+        fontname="Inter, Helvetica, Arial",
+        fontsize=12,
+        bgcolor="#ffffff",
+        pad="0.3",
+        nodesep="0.35",
+        ranksep="0.6",
+        splines="spline",
+        compound=true
+    ];
+    node [
+        shape=box,
+        style="rounded,filled",
+        fontname="Inter, Helvetica, Arial",
+        fontsize=11,
+        color="#cbd5e1",
+        fillcolor="#f8fafc",
+        fontcolor="#0f172a",
+        penwidth=1.2,
+        margin="0.18,0.10"
+    ];
+    edge [
+        color="#64748b",
+        fontname="Inter, Helvetica, Arial",
+        fontsize=9,
+        fontcolor="#475569",
+        arrowsize=0.6,
+        penwidth=1.1
+    ];
+
+    subgraph cluster_clients {
+        label="Clients & external systems";
+        fontsize=10;
+        fontcolor="#64748b";
+        style="rounded,dashed";
+        color="#cbd5e1";
+        bgcolor="#f8fafc";
+        ctl [label="autoban-ctl\ncontrol CLI"];
+        regex [label="autoban-regex\noffline filter tester"];
+        prom [label="Prometheus"];
+        systemd [label="systemd"];
+    }
+
+    subgraph cluster_inputs {
+        label="Inputs";
+        fontsize=10;
+        fontcolor="#64748b";
+        style="rounded,dashed";
+        color="#cbd5e1";
+        bgcolor="#f8fafc";
+        cfg [label="Configuration\n/etc/autoban", fillcolor="#f0f9ff", color="#7dd3fc"];
+        logs [label="Log files\nauth.log, Caddy, nginx, ...", fillcolor="#f0f9ff", color="#7dd3fc"];
+    }
+
+    subgraph cluster_daemon {
+        label="autoban daemon";
+        fontsize=11;
+        fontcolor="#334155";
+        style="rounded";
+        color="#cbd5e1";
+        bgcolor="#ffffff";
+        api [label="Control API\nUnix socket + JSON", fillcolor="#eef2ff", color="#a5b4fc"];
+        eng [label="Engine\nbuild / start / reload / stop", fillcolor="#eef2ff", color="#6366f1", penwidth=2];
+        jails [label="Jails\none per filter", fillcolor="#ecfdf5", color="#10b981"];
+        store [label="Store\natomic JSON snapshot", fillcolor="#fff7ed", color="#f59e0b"];
+        met [label="Metrics HTTP\n/metrics, /healthz", fillcolor="#fdf2f8", color="#ec4899"];
+        sd [label="systemd notify\nREADY, WATCHDOG, STOPPING", fillcolor="#fdf2f8", color="#ec4899"];
+    }
+
+    subgraph cluster_outputs {
+        label="Outputs";
+        fontsize=10;
+        fontcolor="#64748b";
+        style="rounded,dashed";
+        color="#cbd5e1";
+        bgcolor="#f8fafc";
+        fw [label="Firewall\nnftables / iptables / ufw", fillcolor="#fef2f2", color="#f87171"];
+        db [label="State DB\n/var/lib/autoban/autoban.db", fillcolor="#fff7ed", color="#f59e0b"];
+    }
+
+    { rank=same; ctl; regex; prom; systemd; cfg; logs; }
+    { rank=same; fw; db; }
+
+    ctl -> api [label="JSON request"];
+    api -> eng [label="status / control"];
+    cfg -> eng [label="compile once", style=dashed];
+    eng -> jails;
+    logs -> jails [label="poll"];
+    jails -> fw [label="ban / unban"];
+    jails -> eng [label="state change", style=dashed, constraint=false];
+    eng -> store;
+    store -> db [label="snapshot"];
+    eng -> met;
+    prom -> met [label="scrape"];
+    eng -> sd;
+    sd -> systemd [label="READY / WATCHDOG / STOPPING"];
+    systemd -> eng [label="start / stop / SIGHUP", constraint=false];
+    regex -> jails [label="same filter code", style=dashed, constraint=false];
+}

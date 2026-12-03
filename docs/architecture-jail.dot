@@ -1,0 +1,59 @@
+digraph jail {
+    graph [
+        rankdir=TB,
+        fontname="Inter, Helvetica, Arial",
+        fontsize=12,
+        bgcolor="#ffffff",
+        pad="0.25",
+        nodesep="0.35",
+        ranksep="0.55",
+        splines="spline"
+    ];
+    node [
+        shape=box,
+        style="rounded,filled",
+        fontname="Inter, Helvetica, Arial",
+        fontsize=11,
+        color="#cbd5e1",
+        fillcolor="#f8fafc",
+        fontcolor="#0f172a",
+        penwidth=1.2,
+        margin="0.16,0.09"
+    ];
+    edge [
+        color="#64748b",
+        fontname="Inter, Helvetica, Arial",
+        fontsize=9,
+        fontcolor="#475569",
+        arrowsize=0.6,
+        penwidth=1.1
+    ];
+
+    logs [label="Log files", fillcolor="#f0f9ff", color="#7dd3fc"];
+    be [label="File backend\npoll, rotation, truncation", fillcolor="#ecfdf5", color="#10b981"];
+    filt [label="Filter\nprefilter → ignore → failregex\nextract host + timestamp", fillcolor="#ecfdf5", color="#10b981"];
+    resolve [label="Resolve host\nusedns / DNS cache", fillcolor="#ecfdf5", color="#10b981"];
+    ign [label="ignoreip /\nignorecommand?", shape=diamond, style="filled", fillcolor="#fff7ed", color="#f59e0b", margin="0.02,0.02"];
+    drop [label="drop", fillcolor="#f8fafc", color="#cbd5e1"];
+    tracker [label="Ban tracker\nfindtime / maxretry / bantime", fillcolor="#fff7ed", color="#f59e0b"];
+    act [label="Action runner\nactioncheck / actionstart\nactionban / actionunban", fillcolor="#fdf2f8", color="#ec4899"];
+    fw [label="Firewall\nnftables / iptables / ufw", fillcolor="#fef2f2", color="#f87171"];
+    eng [label="Engine", fillcolor="#eef2ff", color="#6366f1"];
+    store [label="Store\natomic JSON snapshot", fillcolor="#fff7ed", color="#f59e0b"];
+    db [label="State DB", fillcolor="#fff7ed", color="#f59e0b"];
+
+    { rank=same; tracker; eng; }
+
+    logs -> be;
+    be -> filt [label="complete line"];
+    filt -> resolve [label="match"];
+    resolve -> ign;
+    ign -> tracker [label="no"];
+    ign -> drop [label="yes"];
+    tracker -> act [label="maxretry reached"];
+    act -> fw [label="ban / unban"];
+    tracker -> act [label="expiry", style=dashed];
+    tracker -> eng [label="state change", style=dashed, constraint=false];
+    eng -> store;
+    store -> db;
+}

@@ -6,7 +6,7 @@ autoban 是一个单进程、事件驱动的 fail2ban 兼容守护进程。配�
 
 ![autoban 系统架构](architecture.svg)
 
-可编辑的 Mermaid 源文件：[architecture.mmd](architecture.mmd)
+可编辑的 Graphviz 源文件：[architecture.dot](architecture.dot) · [PNG 版本](architecture.png)
 
 ### 组件职责
 
@@ -31,7 +31,7 @@ autoban 是一个单进程、事件驱动的 fail2ban 兼容守护进程。配�
 
 ![jail 数据路径](architecture-jail.svg)
 
-可编辑的 Mermaid 源文件：[architecture-jail.mmd](architecture-jail.mmd)
+可编辑的 Graphviz 源文件：[architecture-jail.dot](architecture-jail.dot) · [PNG 版本](architecture-jail.png)
 
 1. `FileBackend` 轮询 `logpath` glob，处理轮转、截断和半行，只把完整行交给 jail。
 2. `Filter.Match` 依次执行 `prefregex`、`ignoreregex`、`failregex`，提取 host 和日志时间。
@@ -89,11 +89,11 @@ autoban 是一个单进程、事件驱动的 fail2ban 兼容守护进程。配�
 
 ## 生成图表
 
-SVG 由 Mermaid CLI 生成：
+SVG 由 Graphviz 生成：
 
 ```bash
-npx @mermaid-js/mermaid-cli -i docs/architecture.mmd -o docs/architecture.svg
-npx @mermaid-js/mermaid-cli -i docs/architecture-jail.mmd -o docs/architecture-jail.svg
+dot -Tsvg docs/architecture.dot -o docs/architecture.svg
+dot -Tsvg docs/architecture-jail.dot -o docs/architecture-jail.svg
 ```
 
-以 root 运行 Chromium 时需要给 Puppeteer 加 `--no-sandbox`。
+图表使用统一的浅色卡片风格：控制面为靛蓝、数据面为薄荷绿、状态与存储为琥珀色、观测与通知为粉色、输入为天蓝、输出为珊瑚红。修改节点或连线时直接编辑 `.dot` 文件并重新渲染。
